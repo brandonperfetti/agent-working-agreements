@@ -50,7 +50,14 @@ HOOKS = [
     ("Stop", None, "look_again.py", {"timeout": 30}),
     ("SessionStart", None, "store_check.py", {"timeout": 30}),
     ("Stop", None, "store_check.py", {"timeout": 30}),
+    # Every tool, not Bash alone: a Write or Edit makes files in the store too.
+    ("PreToolUse", None, "store_check.py", {"timeout": 10}),
+    ("PostToolUse", None, "store_check.py", {"timeout": 10}),
+    ("PostToolUseFailure", None, "store_check.py", {"timeout": 10}),
 ]
+# Hooks that only report. Python exits 2 when the script is missing, and Claude Code reads a 2 as a
+# denial, on every tool here: so their command ends in success whatever happened.
+REPORT_ONLY = {"store_check.py"}
 
 
 def hook_entry(script, extra, hooks_dir=None):
@@ -59,6 +66,8 @@ def hook_entry(script, extra, hooks_dir=None):
         command = '/usr/bin/python3 -I "$HOME/.claude/hooks/{}"'.format(script)
     else:
         command = "/usr/bin/python3 -I {}".format(shlex.quote(os.path.join(os.path.abspath(hooks_dir), script)))
+    if script in REPORT_ONLY:
+        command += " || true"
     entry = {"type": "command", "command": command}
     entry.update(extra)
     return entry

@@ -153,6 +153,53 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(shlex.split(command), ["/usr/bin/python3", "-I", script])
         self.assertIn('"$HOME/.claude/hooks/look_again.py"', install.hook_entry("look_again.py", {})["command"])
 
+    def test_the_store_check_is_registered_for_every_event_and_never_in_the_guards_group(self):
+        self.run_install()
+        hooks = self.read_settings()["hooks"]
+        for event, seconds in (("SessionStart", 30), ("PreToolUse", 10), ("PostToolUse", 10), ("PostToolUseFailure", 10), ("Stop", 30)):
+            (group, entry), = [(g, h) for g in hooks[event] for h in g["hooks"] if "store_check.py" in h["command"]]
+            self.assertNotIn("matcher", group)
+            self.assertEqual(entry["timeout"], seconds)
+            self.assertNotIn("onFailure", entry)
+        self.assertEqual(hooks["PreToolUse"][0], {"matcher": "Bash", "hooks": [
+            install.hook_entry("guard_git.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
+        self.assertEqual([c for c in commands({"hooks": hooks}, "PreToolUse") if c.endswith("|| true")],
+                         [h["command"] for h in hooks["PreToolUse"][1]["hooks"]], "the guard still fails closed")
+
+    def test_a_store_check_that_is_missing_or_broken_denies_nothing(self):
+        self.run_install()
+        script = os.path.join(self.claude, "hooks", "store_check.py")
+        entry, = [c for c in commands(self.read_settings(), "PreToolUse") if "store_check" in c]
+        for source in (None, "def broken(:\n", "raise SystemExit(2)\n"):
+            with self.subTest(source):
+                if source is None:
+                    os.unlink(script)
+                else:
+                    with open(script, "w") as handle:
+                        handle.write(source)
+                result = subprocess.run(["/bin/sh", "-c", entry], input="{}", capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (0, ""))
+
+    def test_an_install_from_before_the_tool_events_is_updated_and_keeps_every_other_hook(self):
+        before = json.loads(json.dumps(OTHER_SETTINGS))
+        with unittest.mock.patch.object(install, "HOOKS", install.HOOKS[:5]), \
+                unittest.mock.patch.object(install, "REPORT_ONLY", set()):
+            self.write_settings(before)
+            self.run_install()
+        old = self.read_settings()
+        self.run_install()
+        new = self.read_settings()
+
+        def others(settings):
+            return {event: [(g.get("matcher"), h) for g in settings["hooks"].get(event, []) for h in g["hooks"]
+                            if "store_check.py" not in h["command"]] for event in settings["hooks"]}
+        kept = others(new)
+        self.assertEqual({event: kept[event] for event in old["hooks"]}, others(old))
+        for event in old["hooks"]:
+            self.assertEqual(len([c for c in commands(new, event) if "store_check.py" in c]), 1, event)
+        self.assertIn("Already installed.", self.run_install()[1])
+        self.assertEqual(self.read_settings(), new)
+
     def test_keeps_other_settings_and_hooks(self):
         self.write_settings(OTHER_SETTINGS)
         self.run_install()
@@ -181,7 +228,7 @@ class InstallTest(unittest.TestCase):
         self.write_settings({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [stale]}]}})
         self.run_install()
         hooks = self.read_settings()["hooks"]["PreToolUse"]
-        self.assertEqual(len(hooks), 1)
+        self.assertEqual([g.get("matcher") for g in hooks], ["Bash", None])  # the guard's group, the store check's
         hooks_dir = os.path.join(self.claude, "hooks")
         self.assertEqual(hooks[0]["hooks"], [install.hook_entry("guard_git.py", install.HOOKS[0][3], hooks_dir)])
 
@@ -190,7 +237,7 @@ class InstallTest(unittest.TestCase):
         self.write_settings({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [theirs]}]}})
         self.run_install()
         self.assertEqual(self.read_settings()["hooks"]["PreToolUse"][0]["hooks"][0], theirs)
-        self.assertEqual(len(commands(self.read_settings(), "PreToolUse")), 2)
+        self.assertEqual(len(self.read_settings()["hooks"]["PreToolUse"][0]["hooks"]), 2)
 
     def test_a_hook_that_only_names_our_script_is_left_alone(self):
         theirs = [

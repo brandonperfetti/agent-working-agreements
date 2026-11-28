@@ -503,8 +503,11 @@ def own_call(path, store, calls):
         if path in call["made"] or birth is not None and birth <= call["end"] + CLOCK and any(
                 within(path, made) for made in call["made"]):
             return call
+        during = birth is not None and call["start"] - CLOCK <= birth <= call["end"] + CLOCK
+        if during and any(within(made, path) for made in call["made"]):  # a file written into a new tree
+            return call
         named = any(within(path, folder) and (path == folder or narrow(folder, store)) for folder in call["paths"])
-        if named and birth is not None and call["start"] - CLOCK <= birth <= call["end"] + CLOCK:
+        if named and during:
             return call
     return None
 

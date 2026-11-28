@@ -1,4 +1,4 @@
-# Codex hook for `guard_git.py`
+# Codex hooks: the guard and the store check
 
 `guard.py` is a Codex `PreToolUse` hook, matcher `Bash`. It sends every shell command a Codex
 session runs to [`../claude-code/guard_git.py`](../claude-code/guard_git.py), unchanged, and
@@ -13,6 +13,14 @@ turns every outcome but a clean pass into a denial: a guard that denies, exits n
 past 10 s, is missing, or prints an unreadable verdict, and hook input with no command it can
 read. A denial's reason begins `awa-guard-codex:`.
 
+## The store check
+
+[`../claude-code/store_check.py`](../claude-code/README.md) runs under `SessionStart`, `PreToolUse`,
+`PostToolUse` and `Stop`, every tool, and sends a session back before it finishes for what its own
+calls put in an `_agent/` store. It denies nothing: its command ends in `|| true`, because Codex
+reads a missing script's exit 2 as a denial. Untrusted, it never runs and says nothing (measured on
+0.172.0), so `store_check.py check --under <folder>` at closeout is the control on every client.
+
 ## The canary
 
 A hook that Codex does not run blocks nothing, and Codex says nothing about it. So immediately
@@ -26,23 +34,24 @@ Brandon. A refusal is evidence for that one merge only.
 From a checkout of the commit to install:
 
 ```bash
-/usr/bin/python3 hooks/codex/install.py            # copies both files, registers the hook
+/usr/bin/python3 hooks/codex/install.py            # copies the files, registers the hooks
 /usr/bin/python3 hooks/codex/install.py --dry-run  # says what would change, writes nothing
 /usr/bin/python3 hooks/codex/install.py --check    # exit 1 if the installed copy differs
 ```
 
-The files go to `~/.codex/hooks/awa-guard/`. The installer adds one entry to
-`~/.codex/hooks.json`, backed up beside itself first, when no entry with exactly that command
-is there. It reads the file again just before replacing it; if another writer changed it in
-between, it stops with that file untouched, and you run it again. The check is best effort: a
-write that lands after that read and before the rename is not seen. It never removes or rewrites
-an entry, and it never edits `config.toml`. If a later
-version writes a different entry, remove the old one by hand: `--check` reports an entry with
-the guard's command and other settings, and a missing one.
+The files go to `~/.codex/hooks/awa-guard/`. The installer adds the guard's entry and the
+check's four to `~/.codex/hooks.json`, backed up beside itself first, each when no entry with
+exactly that command is there under its event and matcher. It reads the file again just before
+replacing it; if another writer changed it in between, it stops with that file untouched, and
+you run it again. The check is best effort: a write that lands after that read and before the
+rename is not seen. It never removes or rewrites an entry, and it never edits `config.toml`. If
+a later version writes a different entry, remove the old one by hand: `--check` reports an entry
+with the guard's command and other settings, and a missing one.
 
-**Codex skips the hook until its user trusts it.** After the first install, Brandon opens the
-Codex CLI, runs `/hooks` and trusts the entry. Trust is tied to the entry's text, so an update
-that changes only the two scripts needs no new trust; one that changes the entry does. The
+**Codex skips each hook until its user trusts it.** After an install that adds entries, Brandon
+opens the Codex CLI, runs `/hooks` and trusts them. The installer only appends, so a trusted guard
+entry keeps its place and text. Trust is tied to the entry's text, so an update
+that changes only the scripts needs no new trust; one that changes the entry does. The
 install counts only once the canary is refused in a new session. `--check` compares bytes and
 the entry; it cannot read trust.
 

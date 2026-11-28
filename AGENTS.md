@@ -58,7 +58,7 @@ exiting 0:
 ./scripts/check-structure.test.sh
 /usr/bin/python3 -m unittest discover -s hooks/claude-code
 /usr/bin/python3 -m unittest discover -s hooks/codex
-node --test hooks/openclaw/relay.test.mjs
+node --test hooks/openclaw/relay.test.mjs hooks/openclaw/store-check.test.mjs
 ./scripts/openclaw/runbook.test.sh
 npx --yes markdownlint-cli2
 ```
@@ -72,8 +72,9 @@ a row of `procedures/README.md`'s table and a profile's *Triggers* table (or, fo
 anchored link in normative text that names no heading of its target.
 The first `unittest` run tests the Claude Code hooks under `hooks/claude-code/` and their
 installer; the second tests the Codex hook under `hooks/codex/`, which hands Codex shell
-commands to that guard, and its installer; `node --test` tests the OpenClaw relay under
-`hooks/openclaw/`, which hands OpenClaw tool calls to that guard. `runbook.test.sh` drives
+commands to that guard, and its installer; `node --test` tests the OpenClaw relay and store
+check under `hooks/openclaw/`, which hand OpenClaw tool calls to that guard and to
+`store_check.py`. `runbook.test.sh` drives
 `scripts/openclaw/runbook.sh` through the stop and retention branches of
 `procedures/openclaw/managed-worktrees.md`, on disposable repositories and a stub
 `openclaw`; it never reaches a live checkout or Gateway.

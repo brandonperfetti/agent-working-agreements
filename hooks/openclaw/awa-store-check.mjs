@@ -3,6 +3,7 @@
 // answers before OpenClaw's own timeout and swallows every failure, because a before_tool_call handler
 // that throws or times out blocks the call. An embedded turn drops a revision after a tool call with
 // side effects (measured on OpenClaw 2026.11.9), so there the closeout check is the control.
+// Not installed: no installer copies it, and before_agent_finalize needs a grant nobody has given.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

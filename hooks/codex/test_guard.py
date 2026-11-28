@@ -240,6 +240,12 @@ class RouteForm(unittest.TestCase):
                 self.assertIn(expected, reason)
 
 
+def store(event, home):
+    """The store check's entry under one event."""
+    (script, timeout), = [(s, t) for e, _, s, t in install.ENTRIES if e == event and s == "store_check.py"]
+    return install.hook_entry(home, script, timeout)
+
+
 class Installer(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="awa-codex-install-")
@@ -264,7 +270,10 @@ class Installer(unittest.TestCase):
         for name, source in install.SOURCES.items():
             with open(source, "rb") as a, open(os.path.join(self.home, install.FOLDER, name), "rb") as b:
                 self.assertEqual(a.read(), b.read())
-        group, = self.read()["hooks"]["PreToolUse"]
+        group, every_tool = self.read()["hooks"]["PreToolUse"]
+        self.assertEqual(every_tool, {"hooks": [store("PreToolUse", self.home)]})
+        for event in ("SessionStart", "PostToolUse", "Stop"):
+            self.assertEqual(self.read()["hooks"][event], [{"hooks": [store(event, self.home)]}])
         self.assertEqual(group["matcher"], "Bash")
         hook, = group["hooks"]
         self.assertEqual((hook["type"], hook["timeout"]), ("command", 30))
@@ -299,19 +308,62 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install()[0], 0)
         after = self.read()
         expected = json.loads(json.dumps(before))
-        expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the one addition
+        expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the guard, then the check
+        expected["hooks"]["SessionStart"] = [{"hooks": [store("SessionStart", self.home)]}]
+        expected["hooks"]["PreToolUse"].append({"hooks": [store("PreToolUse", self.home)]})
+        expected["hooks"]["PostToolUse"].append({"hooks": [store("PostToolUse", self.home)]})
+        expected["hooks"]["Stop"][0]["hooks"].append(store("Stop", self.home))
         self.assertEqual(after, expected)
         self.assertEqual(len([name for name in os.listdir(self.home) if name.startswith("hooks.json.bak-")]), 1)
         self.assertEqual(self.run_install("--check")[0], 0)
         self.assertEqual(self.run_install(), (0, "Already installed.\n"))
         self.assertEqual(self.read(), expected)
 
+    def test_an_install_of_the_guard_alone_keeps_the_guards_entry_and_every_place(self):
+        # Codex keys trust to an entry's place and text: nothing already there may move or change.
+        with unittest.mock.patch.object(install, "ENTRIES", install.ENTRIES[:1]):
+            self.run_install()
+        before = self.read()["hooks"]["PreToolUse"]
+        self.assertEqual(self.run_install("--check")[0], 1)
+        self.run_install()
+        after = self.read()["hooks"]["PreToolUse"]
+        self.assertEqual(after[:len(before)], before)
+        self.assertEqual(len(after), 2)
+        self.assertNotIn("|| true", before[0]["hooks"][0]["command"])
+        self.assertEqual(self.run_install(), (0, "Already installed.\n"))
+
+    def test_a_store_check_entry_with_other_settings_is_reported(self):
+        self.run_install()
+        config = self.read()
+        config["hooks"]["Stop"][0]["hooks"][0]["timeout"] = 1
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        code, out = self.run_install("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("the Stop entry for store_check.py", out)
+
+    def test_a_store_check_that_is_missing_or_broken_denies_nothing(self):
+        self.run_install()
+        script = os.path.join(self.home, install.FOLDER, "store_check.py")
+        for source in (None, "def broken(:\n", "raise SystemExit(2)\n"):
+            with self.subTest(source):
+                if source is None:
+                    os.unlink(script)
+                else:
+                    with open(script, "w", encoding="utf-8") as handle:
+                        handle.write(source)
+                result = subprocess.run(["/bin/sh", "-c", store("PreToolUse", self.home)["command"]], input="{}",
+                                        capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (0, ""))
+
     def test_an_entry_with_our_command_and_other_settings_is_reported_not_rewritten(self):
         ours = install.hook_entry(self.home)
         for hooks in ([dict(ours, timeout=1)], [ours, ours], [dict(ours, statusMessage="x")]):
             with self.subTest(hooks=hooks):
                 self.run_install()
-                content = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": hooks}]}})
+                config = self.read()
+                config["hooks"]["PreToolUse"][0]["hooks"] = hooks
+                content = json.dumps(config)
                 with open(self.hooks, "w", encoding="utf-8") as handle:
                     handle.write(content)
                 code, out = self.run_install("--check")
@@ -331,8 +383,9 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 1)
         self.assertEqual(self.run_install()[0], 0)
         groups = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]}])
-        self.assertEqual(self.read()["hooks"]["Stop"], [{"hooks": [ours]}])
+        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]},
+                                  {"hooks": [store("PreToolUse", self.home)]}])
+        self.assertEqual(self.read()["hooks"]["Stop"], [{"hooks": [ours, store("Stop", self.home)]}])
 
     def test_a_changed_byte_is_drift(self):
         self.run_install()
@@ -366,7 +419,8 @@ class Installer(unittest.TestCase):
                     self.assertEqual(handle.read(), theirs)
                 self.assertEqual([name for name in os.listdir(self.home) if name.startswith(".install-")], [])
                 self.assertEqual(self.run_install()[0], 0)  # a second run reads their file and adds to it
-                self.assertEqual(self.read()["hooks"]["Stop"], json.loads(theirs)["hooks"]["Stop"])
+                stop, = self.read()["hooks"]["Stop"]
+                self.assertEqual(stop["hooks"], json.loads(theirs)["hooks"]["Stop"][0]["hooks"] + [store("Stop", self.home)])
                 self.assertEqual(self.run_install("--check")[0], 0)
 
     def test_a_hooks_link_pointed_elsewhere_while_installing_stops_the_install(self):

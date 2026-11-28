@@ -38,9 +38,9 @@ jobs:
       - name: Codex hook tests
         if: ${{ !cancelled() }}
         run: /usr/bin/python3 -m unittest discover -s hooks/codex
-      - name: OpenClaw relay tests
+      - name: OpenClaw relay and store check tests
         if: ${{ !cancelled() }}
-        run: node --test hooks/openclaw/relay.test.mjs
+        run: node --test hooks/openclaw/relay.test.mjs hooks/openclaw/store-check.test.mjs
       - name: OpenClaw runbook harness
         if: ${{ !cancelled() }}
         run: ./scripts/openclaw/runbook.test.sh

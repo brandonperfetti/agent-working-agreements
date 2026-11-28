@@ -534,6 +534,17 @@ class StoreCheckTest(unittest.TestCase):
                 with self.birth(born):
                     self.assertEqual(self.path("evidence", run, "dist") in self.blocked(), mine)
 
+    def test_a_file_written_into_a_new_tree_makes_the_tree_mine_and_into_an_old_one_does_not(self):
+        for born, mine in ((None, True), (1000.0, False)):
+            with self.subTest(born):
+                run = "w%d" % mine
+                page = self.path("evidence", run, ".next", "page.js")
+                self.hook("SessionStart", run)
+                start = store_check.time.time()
+                self.call("", lambda: self.make("evidence", run, ".next", "page.js"), session=run, tool="Write", file_path=page)
+                with self.birth(born or start):
+                    self.assertEqual(self.path("evidence", run, ".next") in self.blocked(run), mine)
+
     def test_another_session_naming_the_same_place_leaves_it_unattributed(self):
         for command in ("npm i --prefix _agent/evidence/run", "touch _agent/evidence/two/.next/x"):
             with self.subTest(command):

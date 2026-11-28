@@ -13,9 +13,10 @@ being retrofitted onto the other.
 - **2026-11-28 — `_agent/` keeps receipts and cited proof, not builds (#326).** Clones now decides by
   location, worktree closeout requires a clean `store_check.py check --under` of your own folder, and
   scripts here refuse scratch in a store. The check names build, install and clone trees, archives,
-  databases and big files. Its hooks deny nothing: they send a session back only for what its own
-  calls show it made, and list the rest. Why: about 11 GB the rule bans built up unreported, and a
-  shared store makes "new since I started" no proof of who made it. Brandon decided, 2026-11-28.
+  databases and big files; on Claude Code and Codex (once trusted) its hooks deny nothing and send a
+  session back only for what its own calls show it made. OpenClaw has the closeout check. Why: about
+  11 GB the rule bans built up unreported, and a shared store makes "new since I started" no proof
+  of who made it. Brandon decided, 2026-11-28.
   [Decision](https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7244680237).
 
 - **2026-11-28 — Focused checks before a push, hosted green before merge (#327).** A5 and B0
