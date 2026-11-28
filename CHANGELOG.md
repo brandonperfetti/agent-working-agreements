@@ -10,13 +10,13 @@ simply in order. A bare `(n)` after a source — "CodeRabbit on claude-skills #6
 of amendments in that batch**, not an ordinal; the two notations predate each other and neither is
 being retrofitted onto the other.
 
-- **2026-11-28 — `store_check.py` reports build output, clones, archives and big files (#326).**
-  Beside `node_modules` it now names `*node_modules*`, `.next`, `dist`, `build`, `.turbo`, `.expo`,
-  `.pnpm-store` and nested `.git` trees, archives and databases over 10 MiB and other files over
-  50 MiB. App contents holding `Resources/app.asar` count as an app. The Stop baseline covers every
-  kind, and exceptions are path-specific, under `evidence/` only. The Clones rule names these kinds.
-  Why: about 11 GB the rule bans built up unreported. Brandon decided, 2026-11-28.
-  [Decision](https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7243582394).
+- **2026-11-28 — `_agent/` keeps receipts and cited proof, not builds (#326).** Clones now decides by
+  location, worktree closeout requires a clean `store_check.py check --under` of your own folder, and
+  scripts here refuse scratch in a store. The check names build, install and clone trees, archives,
+  databases and big files. Its hooks deny nothing: they send a session back only for what its own
+  calls show it made, and list the rest. Why: about 11 GB the rule bans built up unreported, and a
+  shared store makes "new since I started" no proof of who made it. Brandon decided, 2026-11-28.
+  [Decision](https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7244680237).
 
 - **2026-11-28 — Focused checks before a push, hosted green before merge (#327).** A5 and B0
   item 2 run focused local checks before a push; `review-findings.md` makes the required hosted

@@ -47,8 +47,10 @@ in the existing handoff or task receipt. Native session cwd must agree with that
    disposition; a merged PR alone does not prove all local work was included.
 3. Inspect tracked, untracked **and ignored** content. Preserve unique source, `.env`/configuration,
    local evidence and other needed files in an appropriate private recovery location before any
-   disposal. Identify reproducible dependencies/build caches separately; ordinary clean status
-   does not classify them. Keep existing client-specific checks, including OpenClaw's empty
+   disposal, and identify rebuildable dependencies and build caches separately (clean status does
+   not classify them): written proof goes beside its report, builds are cited. Your own `_agent/`
+   folder passes `store_check.py check --under <folder>` at exit 0 (#326). Keep existing
+   client-specific checks, including OpenClaw's empty
    ignored-inclusive status requirement, until their prerequisites are satisfied.
 4. Use the owning manager's recoverable archive/lossless removal, or non-forced Git removal for
    an unmanaged tree. Preserve needed ignored files separately when the snapshot excludes them.

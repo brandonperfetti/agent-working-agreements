@@ -254,6 +254,8 @@ cleanup() {
   # The shell cannot hold writers off without a lock: the delivery owner's guarantee is recorded (#279).
   audit "quiescence: nothing writes to the worktree of $branch from the first status check through removal, guaranteed by $quiesced_by"
   # A template, so TMPDIR is honoured on macOS too, where a bare `mktemp -d` ignores it.
+  "$PYTHON" -I "$(dirname "${BASH_SOURCE[0]}")/../../hooks/claude-code/store_check.py" scratch "${TMPDIR:-/tmp}" ||
+    stop "scratch would go in an _agent/ store; set TMPDIR outside it"
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/openclaw-runbook.XXXXXX") || stop "no scratch directory for the inventory"
   # Expanded now: the trap runs at exit, after this function's locals are gone.
   # shellcheck disable=SC2064

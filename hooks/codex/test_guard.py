@@ -32,6 +32,11 @@ def payload(command, cwd=None):
                        "tool_input": {"command": command}, "cwd": cwd or tempfile.gettempdir()})
 
 
+def setUpModule():
+    import store_check  # scratch never goes in a store (#326)
+    store_check.refuse_store_scratch()
+
+
 class Stubs(unittest.TestCase):
     """The wrapper against stand-in guards: every outcome but a clean pass denies."""
 

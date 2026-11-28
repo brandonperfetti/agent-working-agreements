@@ -5,6 +5,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Scratch never goes in an `_agent/` store (#326).
+/usr/bin/python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/hooks/claude-code/store_check.py" scratch "${TMPDIR:-/tmp}" || exit 1
 fixture="$(mktemp -d)"
 cleanup() { rm -rf -- "$fixture"; }
 trap cleanup EXIT

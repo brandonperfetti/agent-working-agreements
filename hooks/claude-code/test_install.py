@@ -31,6 +31,13 @@ def commands(settings, event):
     return [h["command"] for g in settings["hooks"].get(event, []) for h in g["hooks"]]
 
 
+def setUpModule():
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import store_check  # scratch never goes in a store (#326)
+    store_check.refuse_store_scratch()
+
+
 class InstallTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

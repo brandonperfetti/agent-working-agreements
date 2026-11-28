@@ -10,6 +10,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNBOOK="$ROOT/scripts/openclaw/runbook.sh"
+# Scratch never goes in an `_agent/` store (#326).
+/usr/bin/python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/hooks/claude-code/store_check.py" scratch "${TMPDIR:-/tmp}" || exit 1
 fixture="$(cd "$(mktemp -d)" && pwd -P)"
 cleanup_fixture() { rm -rf -- "$fixture"; }
 trap cleanup_fixture EXIT
@@ -547,6 +549,13 @@ holds "cleanup: the case below drops exactly --quiesced-by and its owner" \
   test "${#args[@]}" -eq 16 -a "${args[14]}" = "$base/state/openclaw.json" -a "${args[17]}" = --no-profile
 expect 2 '' "cleanup: no quiescence owner named is a usage error" -- "${args[@]}"
 holds "cleanup: a usage error touches nothing" test -d "$base/wt-x" -a ! -e "$STUB_DIR/calls"
+
+cleanup_args
+mkdir -p "$fixture/store/_agent/evidence"
+TMPDIR="$fixture/store/_agent/evidence" expect 3 'scratch would go in an _agent/ store' \
+  "cleanup: scratch inside an _agent/ store stops" -- "${args[@]}"
+holds "cleanup: refused scratch wrote nothing and removed nothing" \
+  test -d "$base/wt-x" -a -z "$(ls -A "$fixture/store/_agent/evidence")"
 
 if [ "$fail" -ne 0 ]; then
   echo "FAIL: the OpenClaw runbook harness" >&2

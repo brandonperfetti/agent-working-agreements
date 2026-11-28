@@ -124,17 +124,16 @@ neither success nor redundancy. Governing agreements, SOUL files, authority and 
 change only through their normal owner-approved amendment and review route, never automatic
 self-modification (#167).
 
-**Clones.** No clone, worktree, package install, `node_modules` or build output is written under
-`_agent/` (a `node_modules` or build output in a captured `*.app` bundle, or in app contents holding
-`Resources/app.asar`, is the app). That scratch, and any brief's
-scratch location, is the client scratch directory your client file names or records as unmeasured;
-"move, don't delete" never moves a tree into `_agent/`. What persists is the evidence under
-`evidence/`: commands, output, receipts, logs and hashes, with the remote and commit to rebuild a
-clone. `hooks/claude-code/store_check.py check` fails on any `*node_modules*`, `.next`, `dist`,
-`build`, `.turbo`, `.expo` or `.pnpm-store` tree, nested `.git`, `.tar.gz`, `.tgz`, `.zip`, `.dmg`,
-`.jar`, `.sqlite` or `.db` file (or its `.bak`, `.bak-…`, `.bak.…`, `-wal` or `-shm`) over
-10 MiB, other file over 50 MiB, or top-level tree over 5 GB; only an exception the script lists, for
-one path or prefix under `evidence/` with its reason and receipt, exempts a finding (#283, #326).
+**Clones.** `_agent/` keeps receipts and cited proof; no clone, worktree, package install, build
+output or other working or rebuildable payload is written there. Location decides: a file inside one
+of those is no receipt, whatever its extension, and a captured `*.app` is one item. Put that scratch,
+and any brief's, in the client scratch directory your client file names or records as unmeasured;
+"move, don't delete" never moves a tree into `_agent/`. What persists sits beside the report that
+cites it: commands, output, logs, hashes and the screenshots the report uses, with the remote and
+commit or PR to rebuild the rest; unlike a clone, a transcript has to survive the session.
+`hooks/claude-code/store_check.py check` fails on `*node_modules*`, `.next`, `dist`, `build`,
+`.turbo`, `.expo`, `.pnpm-store` and nested `.git` trees, archives and databases over 10 MiB, other
+files over 50 MiB and a top-level tree over 5 GB (#283, #326).
 Before the remote, a command or its output is written under `evidence/`, the secret comes out, by
 the remote's form, wherever a remote appears, because a remote can carry credentials, a command
 records one as typed (a `git clone` of a URL with a token in it), and the plain ways of reading a
@@ -143,9 +142,7 @@ a user name does and the two cannot be told apart; an ssh remote keeps its user 
 password; a remote of any other form loses its whole userinfo; and any credential the clone uses,
 a token or an authentication header among them, is stripped from a captured command and its
 output.
-Keeping that evidence is how this sits beside the `experiments/` line's "not /tmp": a
-transcript has to survive the session, a clone or install can be made again. The reason: a clone
-under `_agent/` is a nested repository in a store meant to replicate, a second copy of a project's
-source with its license, and rebuildable (Brandon, 2026-10-12, 2026-11-16).
+The reason: a clone under `_agent/` is a nested repository in a store meant to replicate, a second
+copy of a project's source with its license, and rebuildable (Brandon, 2026-10-12, 2026-11-28).
 Scratch-clone rules move no existing lane tree; [worktree lifecycle](worktree-lifecycle.md) governs
 new placement and retirement through the owning manager.

@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+// Scratch never goes in an `_agent/` store (#326).
+assert.equal(spawnSync("/usr/bin/python3", ["-I", new URL("../claude-code/store_check.py", import.meta.url).pathname, "scratch", tmpdir()]).status, 0);
 const LOG_FILE = join(mkdtempSync(join(tmpdir(), "awa-guard-log-")), "log.jsonl");
 process.env.AWA_GUARD_GIT_LOG = LOG_FILE;
 writeFileSync(LOG_FILE, "", { mode: 0o600 });
