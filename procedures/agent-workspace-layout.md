@@ -125,12 +125,16 @@ change only through their normal owner-approved amendment and review route, neve
 self-modification (#167).
 
 **Clones.** No clone, worktree, package install, `node_modules` or build output is written under
-`_agent/` (a `node_modules` in a captured `*.app` bundle is the app). That scratch, and any brief's
+`_agent/` (a `node_modules` or build output in a captured `*.app` bundle, or in app contents holding
+`Resources/app.asar`, is the app). That scratch, and any brief's
 scratch location, is the client scratch directory your client file names or records as unmeasured;
 "move, don't delete" never moves a tree into `_agent/`. What persists is the evidence under
 `evidence/`: commands, output, receipts, logs and hashes, with the remote and commit to rebuild a
-clone. `hooks/claude-code/store_check.py check` fails on any `node_modules` root or a top-level
-store tree over 5 GB (#283).
+clone. `hooks/claude-code/store_check.py check` fails on any `*node_modules*`, `.next`, `dist`,
+`build`, `.turbo`, `.expo` or `.pnpm-store` tree, nested `.git`, `.tar.gz`, `.tgz`, `.zip`, `.dmg`,
+`.jar`, `.sqlite` or `.db` file (or its `.bak`, `.bak-…`, `.bak.…`, `-wal` or `-shm`) over 10 MiB,
+other file over 50 MiB, or top-level tree over 5 GB; only an exception the script lists, for one path or prefix
+under `evidence/` with its reason and receipt, exempts a finding (#283, #326).
 Before the remote, a command or its output is written under `evidence/`, the secret comes out, by
 the remote's form, wherever a remote appears, because a remote can carry credentials, a command
 records one as typed (a `git clone` of a URL with a token in it), and the plain ways of reading a

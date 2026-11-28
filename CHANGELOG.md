@@ -10,6 +10,14 @@ simply in order. A bare `(n)` after a source — "CodeRabbit on claude-skills #6
 of amendments in that batch**, not an ordinal; the two notations predate each other and neither is
 being retrofitted onto the other.
 
+- **2026-11-28 — `store_check.py` reports build output, clones, archives and big files (#326).**
+  Beside `node_modules` it now names `*node_modules*`, `.next`, `dist`, `build`, `.turbo`, `.expo`,
+  `.pnpm-store` and nested `.git` trees, archives and databases over 10 MiB and other files over
+  50 MiB. App contents holding `Resources/app.asar` count as an app. The Stop baseline covers every
+  kind, and exceptions are path-specific, under `evidence/` only. The Clones rule names these kinds.
+  Why: about 11 GB the rule bans built up unreported. Brandon decided, 2026-11-28.
+  [Decision](https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7243582394).
+
 - **2026-11-28 — Focused checks before a push, hosted green before merge (#327).** A5 and B0
   item 2 run focused local checks before a push; `review-findings.md` makes the required hosted
   checks the gate before merge, bound to the tree, run and base they tested, with skipped steps

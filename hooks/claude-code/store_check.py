@@ -1,36 +1,63 @@
 #!/usr/bin/python3
-"""Keep package installs and oversized trees out of the `_agent/` store (#283).
+"""Keep installs, build output, clones, archives and oversized files out of the `_agent/` store (#283, #326).
 
 The rule is "Clones" in procedures/agent-workspace-layout.md: no clone, worktree, package install,
-`node_modules` or build output under `_agent/`. This file checks it two ways.
+`node_modules` or build output under `_agent/`. This file checks it two ways. It only reports: it
+never deletes, moves or rewrites anything.
 
 As a CLI, for a person or a scheduled pulse on any client:
 
     /usr/bin/python3 store_check.py check [--store PATH] [--cap-gb 5] [--budget 120]
 
-It exits 1 and lists every `node_modules` root under the store and every top-level tree over the
-cap. A top-level tree is a folder directly under `_agent/`, or under `_agent/initiatives/` (one
-initiative). Sizes are disk usage, as `du` counts them. A walk that outruns its budget fails as
-unmeasured. A path it cannot read is listed as unmeasured too, beside everything else it found.
+It exits 1 and lists, one line each as `<kind>: <path>`, every finding under the store:
+
+- a tree: the outermost folder named `node_modules` or with `node_modules` in its name
+  (`baseline-node_modules`), `.next`, `dist`, `build`, `.turbo`, `.expo` or `.pnpm-store`, and a
+  nested `.git`, folder or file (a clone or a worktree);
+- `archive`: a file over 10 MiB whose name ends in `.tar.gz`, `.tgz`, `.zip`, `.dmg`, `.jar`,
+  `.sqlite` or `.db`, or in one of those followed by `.bak` (then `-` or `.` and anything: a dated
+  backup), `-wal` or `-shm`, in any case;
+- `large file`: any other file over 50 MiB;
+- `over cap`: a top-level tree over the cap. A top-level tree is a folder directly under
+  `_agent/`, or under `_agent/initiatives/` (one initiative). Its size is disk usage, as `du`
+  counts it; a file's is its length.
+- `unmeasured`: a path it cannot read, or a size walk that outran its budget;
+- `bad exception`: an entry of EXCEPTIONS (below) that breaks its format. It is not applied.
+
 With no --store it uses the agent root found by walking upward from the working directory.
 
 As a Claude Code hook pair (no arguments, the hook's JSON on stdin): at SessionStart it records the
-store's `node_modules` roots once per session; at Stop it blocks when a root has appeared since,
-naming it and the fix. It names ten roots at a stop and the rest at the stops after. Roots that
-were already there never block, so a store still being cleaned does not hold every session. A
-Stop with no baseline (the walk at SessionStart failed, or there is no record from the start) says
-so once and lists the roots it sees, which are the baseline from then on. Sizes are the CLI's
-alone: measuring them is too slow for every turn.
+store's findings once per session; at Stop it blocks when a finding has appeared since, naming it
+and the fix. It names ten at a stop and the rest at the stops after. Findings that were already
+there never block, so a store still being cleaned does not hold every session. A Stop with no
+baseline (the walk at SessionStart failed, there is no record from the start, or the record is
+from a version that checked only `node_modules`) says so once and lists the findings it sees, which
+are the baseline from then on. Tree sizes are the CLI's alone: measuring them is too slow for every
+turn.
 
-A `node_modules` under a folder whose name ends in `.app` is exempt: a shipped app copied in as
-evidence, not an install. The folder name is the whole test, so an app's contents copied without
-their `.app` folder are not exempt. The walk does not enter such a folder, and never follows a
-symlink; a symlink named `node_modules` is not an install here. A hard-linked file counts once, as
-`du` counts it.
+An app is not scanned: a folder whose name ends in `.app`, or one holding `Resources/app.asar`
+(an app's contents copied without their `.app` folder), except one named `node_modules`. The walk does not enter it, and never
+follows a symlink; a symlink is never a finding. A hard-linked file counts once, as `du` counts it.
+
+Exceptions. A finding is exempt only through an entry of EXCEPTIONS, a reviewed change to this
+file. Each entry is a dict of four non-empty strings:
+
+    {"path": "evidence/2026-11-30-x/app-db.sqlite",   # relative to _agent/, `/`-separated
+     "kind": "archive",                                # the finding's kind, as the CLI prints it
+     "reason": "why this copy is retained proof",
+     "receipt": "https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>"}
+
+`path` starts with `evidence/` and names something below it, never `evidence/` itself. It is an
+exact path, or a prefix ending in `/` that covers what lies below it. It holds no glob character
+(`*?[]{}`), no `\\`, no `.` or `..` segment and no empty one. `kind` is a tree, `archive` or
+`large file` kind; `over cap` and `unmeasured` are never exempt. `receipt` is an `https://` link to
+the decision. An entry that breaks any of this is reported as `bad exception` and exempts nothing.
 """
 import argparse
 import json
 import os
+import re
+import stat
 import sys
 import tempfile
 import time
@@ -40,12 +67,23 @@ BUDGET = 120.0  # seconds the CLI spends measuring sizes before it fails
 MAX_LISTED = 10
 HOOK_WALK = 20.0  # seconds the hook spends walking the store; a hook entry's timeout is 30
 STATE_DIR = os.path.join(tempfile.gettempdir(), "claude-store-check")
+VERSION = 2  # a hook record without it holds node_modules roots only, so it is no baseline (#326)
 RULE = "procedures/agent-workspace-layout.md, \"Clones\", in agent-working-agreements"
 
+TREES = (".next", "dist", "build", ".turbo", ".expo", ".pnpm-store", ".git")  # and *node_modules*
+FILE_MIB = 50  # any file over this many MiB (Brandon, 2026-11-28, #326)
+ARCHIVE_MIB = 10  # an archive or database over this many MiB
+ARCHIVES = tuple(base + form for base in (".tar.gz", ".tgz", ".zip", ".dmg", ".jar", ".sqlite", ".db")
+                 for form in ("", ".bak", "-wal", "-shm"))
+DATED_BACKUP = re.compile(r"\.bak[-.][^/]*$")  # `x.sqlite.bak-pre-fix-20261027` reads as `x.sqlite.bak`
+EXEMPTIBLE = ("node_modules",) + TREES + ("archive", "large file")
+FIELDS = ("path", "kind", "reason", "receipt")
+EXCEPTIONS = ()  # documented evidence/ exceptions, in the format the docstring gives; none yet
+
 NO_BASELINE = "This check has no record of the _agent/ store from this session's start, so it has no baseline."
-FIX = ("Move each tree this session made, with the app or consumer that holds it, to your client scratch"
+FIX = ("Move each tree or file this session made, with the app or consumer that holds it, to your client scratch"
        " directory (the scratchpad your session names), and keep only its receipts, logs and hashes in the"
-       " store. A brief that says \"move, don't delete\" still means out of _agent/. Leave a tree another"
+       " store. A brief that says \"move, don't delete\" still means out of _agent/. Leave what another"
        " session made, and say so in one line. The rule: " + RULE + ".")
 
 
@@ -71,25 +109,139 @@ def find_store(start):
         path = parent
 
 
-def install_roots(store, deadline=None, unreadable=None):
-    """Every `node_modules` directory under store, outermost only, outside `*.app` bundles;
-    OutOfTime past the deadline. A directory that cannot be read raises, or with an `unreadable`
-    list its error is added there and the walk goes on."""
-    roots = []
-    on_error = raise_walk_error if unreadable is None else unreadable.append
-    for top, dirs, _ in os.walk(store, onerror=on_error):
+def tree_kind(name):
+    """The kind of a folder that is a finding by its name, or None."""
+    if "node_modules" in name:
+        return "node_modules"
+    return name if name in TREES else None
+
+
+def file_kind(name, size):
+    """The kind of a file that is a finding by its name and length, or None."""
+    if DATED_BACKUP.sub(".bak", name.lower()).endswith(ARCHIVES):
+        return "archive" if size > ARCHIVE_MIB * 2**20 else None
+    return "large file" if size > FILE_MIB * 2**20 else None
+
+
+def is_app(path, name):
+    """A `*.app` bundle, or an app's contents copied without it: a folder holding Resources/app.asar."""
+    if name.endswith(".app"):
+        return True
+    if name == "node_modules":
+        return False  # an install, whatever it holds
+    try:
+        return stat.S_ISREG(os.lstat(os.path.join(path, "Resources", "app.asar")).st_mode)
+    except OSError:
+        return False
+
+
+def scan(store, deadline=None, unreadable=None):
+    """Every finding under store as (kind, path, size), sorted by path; size is None for a tree.
+    A tree is listed outermost only, and an app is not entered. OutOfTime past the deadline. A
+    directory that cannot be read raises, or with an `unreadable` list its error is added there and
+    the walk goes on."""
+    found, stack = [], [store]
+    while stack:
         if deadline is not None and time.monotonic() > deadline:
             raise OutOfTime(store)
-        keep = []
-        for name in dirs:
-            if os.path.islink(os.path.join(top, name)):
-                continue
-            if name == "node_modules":
-                roots.append(os.path.join(top, name))
-            elif not name.endswith(".app"):
-                keep.append(name)
-        dirs[:] = keep  # os.walk does not follow symlinks; this prunes installs and bundles
-    return sorted(roots)
+        top = stack.pop()
+        try:
+            with os.scandir(top) as listing:
+                entries = list(listing)
+        except OSError as error:
+            if isinstance(error, FileNotFoundError) and top != store:
+                continue  # removed since its parent was listed: another session's temporary folder
+            if unreadable is None:
+                raise
+            unreadable.append(error)
+            continue
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    if is_app(entry.path, entry.name):
+                        continue
+                    kind = tree_kind(entry.name)
+                    if kind:
+                        found.append((kind, entry.path, None))
+                    else:
+                        stack.append(entry.path)
+                elif entry.name == ".git":  # a worktree's or submodule's pointer file
+                    found.append((".git", entry.path, None))
+                elif entry.is_file(follow_symlinks=False):
+                    size = entry.stat(follow_symlinks=False).st_size
+                    kind = file_kind(entry.name, size)
+                    if kind:
+                        found.append((kind, entry.path, size))
+            except FileNotFoundError:
+                continue  # removed since it was listed
+            except OSError as error:
+                if unreadable is None:
+                    raise
+                unreadable.append(error)
+    return sorted(found, key=lambda finding: finding[1])
+
+
+def describe(finding):
+    """One finding as the CLI prints it."""
+    kind, path, size = finding
+    if size is None:
+        return "{}: {}".format(kind, path)
+    cap = ARCHIVE_MIB if kind == "archive" else FILE_MIB
+    return "{}: {} ({:.1f} MiB > {} MiB)".format(kind, path, size / 2**20, cap)
+
+
+def exception_problem(entry):
+    """Why an EXCEPTIONS entry is malformed, or None when it is sound."""
+    if not isinstance(entry, dict) or set(entry) != set(FIELDS):
+        return "an entry has exactly the fields " + ", ".join(FIELDS)
+    if not all(isinstance(entry[field], str) and entry[field].strip() for field in FIELDS):
+        return "each field is a non-empty string"
+    path = entry["path"]
+    if set(path) & set("*?[]{}\\"):
+        return "the path holds a glob character or a backslash"
+    segments = (path[:-1] if path.endswith("/") else path).split("/")
+    if segments[0] != "evidence" or len(segments) < 2:
+        return "the path is not below evidence/"
+    if any(segment in ("", ".", "..") for segment in segments):
+        return "the path has an empty, . or .. segment"
+    if entry["kind"] not in EXEMPTIBLE:
+        return "the kind is not one of " + ", ".join(EXEMPTIBLE)
+    if not entry["receipt"].startswith("https://"):
+        return "the receipt is not an https:// link"
+    return None
+
+
+def exceptions():
+    """The sound EXCEPTIONS entries, and a `bad exception` line for each other one."""
+    sound, problems = [], []
+    for index, entry in enumerate(EXCEPTIONS):
+        why = exception_problem(entry)
+        if why:
+            path = entry.get("path") if isinstance(entry, dict) else None
+            problems.append("bad exception: EXCEPTIONS[{}] (path {!r}): {}".format(index, path, why))
+        else:
+            sound.append(entry)
+    return sound, problems
+
+
+def exempt(store, finding, sound):
+    """True when a sound exception names this finding's kind and its exact path or a prefix of it."""
+    kind, path, _ = finding
+    relative = os.path.relpath(path, store).replace(os.sep, "/")
+    for entry in sound:
+        if entry["kind"] != kind:
+            continue
+        if relative == entry["path"] or (entry["path"].endswith("/") and relative.startswith(entry["path"])):
+            return True
+    return False
+
+
+def reported(store, deadline=None, unreadable=None):
+    """The findings under store that no exception covers."""
+    sound, _ = exceptions()
+    return [finding for finding in scan(store, deadline, unreadable) if not exempt(store, finding, sound)]
 
 
 def top_trees(store, unreadable):
@@ -133,7 +285,8 @@ def disk_usage(path, deadline):
 def check(store, cap_bytes, budget):
     """The problems found, one line each; empty when the store is clean."""
     unreadable = []
-    problems = ["node_modules: {}".format(root) for root in install_roots(store, unreadable=unreadable)]
+    problems = exceptions()[1]
+    problems.extend(describe(finding) for finding in reported(store, unreadable=unreadable))
     trees = top_trees(store, unreadable)
     problems.extend(dict.fromkeys("unmeasured: {}".format(error) for error in unreadable))  # each path once
     deadline = time.monotonic() + budget
@@ -154,7 +307,7 @@ def check(store, cap_bytes, budget):
 def cli(argv):
     parser = argparse.ArgumentParser(prog="store_check.py", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    run = sub.add_parser("check", help="list installs and oversized trees under the store")
+    run = sub.add_parser("check", help="list installs, build output, clones, archives and oversized trees and files")
     run.add_argument("--store", help="the _agent/ directory (default: found above the working directory)")
     run.add_argument("--cap-gb", type=float, default=CAP_GB, help="size cap per top-level tree, in GB")
     run.add_argument("--budget", type=float, default=BUDGET, help="seconds allowed for the size walk")
@@ -173,8 +326,8 @@ def cli(argv):
 
 
 def load_state(path):
-    """The session's state ({store: {"seen": [...], "reported": [...]}}, with "baseline": false
-    while a store has none), or {} when unreadable."""
+    """The session's state ({store: {"seen": [...], "reported": [...], "version": 2}}, with
+    "baseline": false while a store has none), or {} when unreadable."""
     try:
         with open(path, encoding="utf-8") as handle:
             state = json.load(handle)
@@ -224,11 +377,12 @@ def check_session_store(payload, store, state, state_path, deadline):
         return None  # the first snapshot holds: a resume or compaction keeps it
     # A stop with no record has no baseline either: the start walk failed under a version that
     # recorded nothing, the hook was installed mid-session, or the session came to this store later.
-    if snapshot is None:
+    # A record from before #326 holds node_modules roots only, so it is no baseline for the rest.
+    if snapshot is None or (snapshot.get("baseline") is not False and snapshot.get("version") != VERSION):
         snapshot = {"seen": [], "reported": [], "baseline": False}
     no_baseline = snapshot.get("baseline") is False
     try:
-        current = install_roots(store, deadline)
+        findings = reported(store, deadline)
     except (OutOfTime, OSError):
         # An incomplete walk cannot be the baseline, or replace one; the CLI reports the gap.
         if not stop or (no_baseline and not snapshot.get("told")):
@@ -237,36 +391,37 @@ def check_session_store(payload, store, state, state_path, deadline):
             save_state(state_path, state)
             if stop:
                 return block(NO_BASELINE + " The walk did not finish at this stop either, so run"
-                             " `store_check.py check` for the node_modules roots under it. " + FIX)
+                             " `store_check.py check` for the findings under it. " + FIX)
         return None
+    current = [finding[1] for finding in findings]
     if no_baseline:
-        state[store] = {"seen": current, "reported": []}  # what this walk saw is the baseline from here on
+        state[store] = {"seen": current, "reported": [], "version": VERSION}  # the baseline from here on
         save_state(state_path, state)
         if not stop:
             return None
-        if current:
-            return block(NO_BASELINE + " These node_modules roots are under it now, and this check cannot tell"
-                         " which of them this session made:\n" + listing(current, " (`store_check.py check` lists them all)")
+        if findings:
+            return block(NO_BASELINE + " These findings are under it now, and this check cannot tell"
+                         " which of them this session made:\n" + listing(findings, " (`store_check.py check` lists them all)")
                          + "\n" + FIX)
         return None if snapshot.get("told") else block(
-            NO_BASELINE + " It sees no node_modules under the store now, so there is nothing to move.")
-    reported = set(snapshot.get("reported", []))
+            NO_BASELINE + " It finds nothing under the store now, so there is nothing to move.")
+    done = set(snapshot.get("reported", []))
     seen = set(snapshot.get("seen", []))
-    fresh = [root for root in current if root not in seen and root not in reported]
+    fresh = [finding for finding in findings if finding[1] not in seen and finding[1] not in done]
     if not fresh:
         return None
-    # Only the roots this reply names are marked, so the next stop names the next ten (#287).
-    snapshot["reported"] = sorted(reported | set(fresh[:MAX_LISTED]))
+    # Only the findings this reply names are marked, so the next stop names the next ten (#287).
+    snapshot["reported"] = sorted(done | {finding[1] for finding in fresh[:MAX_LISTED]})
     save_state(state_path, state)
-    return block("A package install appeared under the _agent/ store since this session started:\n"
-                 + listing(fresh, ", named at the next stop") + "\n" + FIX)
+    return block("An install, build output, a clone, an archive or a large file appeared under the _agent/ store"
+                 " since this session started:\n" + listing(fresh, ", named at the next stop") + "\n" + FIX)
 
 
-def listing(roots, rest):
-    """The first MAX_LISTED roots, one per line, then how many more and where they are named."""
-    lines = ["- {}".format(root) for root in roots[:MAX_LISTED]]
-    if len(roots) > MAX_LISTED:
-        lines.append("- and {} more{}".format(len(roots) - MAX_LISTED, rest))
+def listing(findings, rest):
+    """The first MAX_LISTED findings, one per line, then how many more and where they are named."""
+    lines = ["- " + describe(finding) for finding in findings[:MAX_LISTED]]
+    if len(findings) > MAX_LISTED:
+        lines.append("- and {} more{}".format(len(findings) - MAX_LISTED, rest))
     return "\n".join(lines)
 
 
