@@ -156,20 +156,20 @@ class InstallTest(unittest.TestCase):
     def test_the_store_check_is_registered_for_every_event_and_never_in_the_guards_group(self):
         self.run_install()
         hooks = self.read_settings()["hooks"]
-        for event, seconds in (("SessionStart", 30), ("PreToolUse", 10), ("PostToolUse", 10), ("PostToolUseFailure", 10), ("Stop", 30)):
+        for event, seconds in (("SessionStart", 30), ("PostToolUse", 10), ("Stop", 30)):
             (group, entry), = [(g, h) for g in hooks[event] for h in g["hooks"] if "store_check.py" in h["command"]]
             self.assertNotIn("matcher", group)
             self.assertEqual(entry["timeout"], seconds)
             self.assertNotIn("onFailure", entry)
         self.assertEqual(hooks["PreToolUse"][0], {"matcher": "Bash", "hooks": [
             install.hook_entry("guard_git.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
-        self.assertEqual([c for c in commands({"hooks": hooks}, "PreToolUse") if c.endswith("|| true")],
-                         [h["command"] for h in hooks["PreToolUse"][1]["hooks"]], "the guard still fails closed")
+        self.assertEqual(len(hooks["PreToolUse"]), 1, "the guard is the only pre-tool hook")
+        self.assertNotIn("PostToolUseFailure", hooks)
 
     def test_a_store_check_that_is_missing_or_broken_denies_nothing(self):
         self.run_install()
         script = os.path.join(self.claude, "hooks", "store_check.py")
-        entry, = [c for c in commands(self.read_settings(), "PreToolUse") if "store_check" in c]
+        entry, = [c for c in commands(self.read_settings(), "PostToolUse") if "store_check" in c]
         for source in (None, "def broken(:\n", "raise SystemExit(2)\n"):
             with self.subTest(source):
                 if source is None:
@@ -196,9 +196,22 @@ class InstallTest(unittest.TestCase):
         kept = others(new)
         self.assertEqual({event: kept[event] for event in old["hooks"]}, others(old))
         for event in old["hooks"]:
-            self.assertEqual(len([c for c in commands(new, event) if "store_check.py" in c]), 1, event)
+            self.assertEqual(len([c for c in commands(new, event) if "store_check.py" in c]),
+                             int(event in ("SessionStart", "Stop", "PostToolUse")), event)
         self.assertIn("Already installed.", self.run_install()[1])
         self.assertEqual(self.read_settings(), new)
+
+    def test_keeps_foreign_store_check_hooks_with_the_same_basename(self):
+        foreign = {"type": "command", "command": "/usr/bin/python3 /foreign/store_check.py", "timeout": 9}
+        events = ("SessionStart", "Stop", "PostToolUse")
+        settings = {"hooks": {event: [{"hooks": [foreign]}] for event in events}}
+        merged = install.merge_hooks(settings, "/fixture/hooks")
+        for event in events:
+            with self.subTest(event=event):
+                entries = merged["hooks"][event][0]["hooks"]
+                self.assertEqual(entries[0], foreign)
+                self.assertEqual(sum("/fixture/hooks/store_check.py" in entry["command"] for entry in entries), 1)
+        self.assertEqual(merged, install.merge_hooks(merged, "/fixture/hooks"))
 
     def test_keeps_other_settings_and_hooks(self):
         self.write_settings(OTHER_SETTINGS)
@@ -228,7 +241,7 @@ class InstallTest(unittest.TestCase):
         self.write_settings({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [stale]}]}})
         self.run_install()
         hooks = self.read_settings()["hooks"]["PreToolUse"]
-        self.assertEqual([g.get("matcher") for g in hooks], ["Bash", None])  # the guard's group, the store check's
+        self.assertEqual([g.get("matcher") for g in hooks], ["Bash"])
         hooks_dir = os.path.join(self.claude, "hooks")
         self.assertEqual(hooks[0]["hooks"], [install.hook_entry("guard_git.py", install.HOOKS[0][3], hooks_dir)])
 

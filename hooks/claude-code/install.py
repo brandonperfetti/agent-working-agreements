@@ -51,9 +51,7 @@ HOOKS = [
     ("SessionStart", None, "store_check.py", {"timeout": 30}),
     ("Stop", None, "store_check.py", {"timeout": 30}),
     # Every tool, not Bash alone: a Write or Edit makes files in the store too.
-    ("PreToolUse", None, "store_check.py", {"timeout": 10}),
     ("PostToolUse", None, "store_check.py", {"timeout": 10}),
-    ("PostToolUseFailure", None, "store_check.py", {"timeout": 10}),
 ]
 # Hooks that only report. Python exits 2 when the script is missing, and Claude Code reads a 2 as a
 # denial, on every tool here: so their command ends in success whatever happened.
@@ -73,8 +71,8 @@ def hook_entry(script, extra, hooks_dir=None):
     return entry
 
 
-def runs_script(command, script):
-    """True when the command executes this script, directly or as python's script operand."""
+def runs_script(command, script, *, exact_path=False):
+    """Match the script operand by basename, or by its installed path when requested."""
     try:
         argv = shlex.split(command)
     except ValueError:
@@ -85,7 +83,7 @@ def runs_script(command, script):
             if argv[0] in ("-c", "-m"):
                 return False
             argv = argv[2:] if argv[0] in ("-W", "-X") else argv[1:]
-    return bool(argv) and os.path.basename(argv[0]) == script
+    return bool(argv) and (argv[0] if exact_path else os.path.basename(argv[0])) == script
 
 
 def well_formed(settings):
@@ -114,10 +112,12 @@ def merge_hooks(settings, hooks_dir=None):
     for event, matcher, script, extra in HOOKS:
         wanted = hook_entry(script, extra, hooks_dir)
         groups = events.setdefault(event, [])
+        exact_path = script == "store_check.py"
+        target = shlex.split(wanted["command"])[2] if exact_path else script
         found = False
         for group in groups:
             for index, hook in enumerate(group.get("hooks", [])):
-                if runs_script(hook.get("command", ""), script):
+                if runs_script(hook.get("command", ""), target, exact_path=exact_path):
                     if group.get("matcher") == matcher:
                         group["hooks"][index] = wanted
                         found = True

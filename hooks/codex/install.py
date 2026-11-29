@@ -40,7 +40,6 @@ HOOK_TIMEOUT = 30  # seconds; guard.py gives the guard 10 and must answer before
 ENTRIES = [
     (EVENT, MATCHER, SCRIPT, HOOK_TIMEOUT),
     ("SessionStart", None, "store_check.py", 30),
-    ("PreToolUse", None, "store_check.py", 10),
     ("PostToolUse", None, "store_check.py", 10),
     ("Stop", None, "store_check.py", 30),
 ]

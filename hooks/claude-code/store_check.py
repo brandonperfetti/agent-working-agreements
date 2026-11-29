@@ -29,21 +29,13 @@ With no --store it uses the agent root found by walking upward from the working 
     store_check.py check --under PATH     # closeout: only what lies at or under this folder
     store_check.py scratch PATH           # exit 3 when PATH would be inside a store; scripts call it
 
-As a hook on Claude Code or Codex, and behind the OpenClaw plugin (no arguments, the hook's JSON on
+As a hook on Claude Code or Codex (no arguments, the hook's JSON on
 stdin): it denies no command and always exits 0. SessionStart records the store's findings as the
-baseline. PreToolUse and PostToolUse record the store paths a call names and when it ran, never its
-text. Stop sends the agent back once per finding its own calls made, and reports any other new
-finding as inventory, in a message that blocks nothing.
-
-Several sessions share a store, so "new since this session started" is not evidence of who made it.
-A finding is this session's only when it is absent from the baseline and, in a finished call that
-names it or a folder holding it, either the named path was absent before and present after, or the
-finding was born while the call ran. A folder too near the store's root says nothing
-(BROAD). It is inventory, not this session's, when another session's recorded call named
-the same place, or a folder inside or above it, and started before this call ended. What no call names
-(a shell variable, a background process that outlives its call, a client without these hooks) is
-inventory too. Every store a call names is checked, not only the one above the working directory.
-Records are in STATE_DIR, one place for every client, whatever its TMPDIR.
+baseline. PostToolUse records only exact files confirmed by a successful structured Write or
+apply_patch. Stop sends the agent back once for a new finding at that exact file while its identity
+and metadata still match. Other new findings appear as inventory. Shell output and enclosing
+build directories are checked at folder closeout. Command text and file contents are never saved.
+Write receipts expire after three days and are bounded in the private client-shared STATE_DIR.
 
 An app is not scanned: a folder whose name ends in `.app`, or one holding `Resources/app.asar`
 (an app's contents copied without their `.app` folder), except one named `node_modules`. The walk does not enter it, and never
@@ -67,7 +59,7 @@ import argparse
 import json
 import os
 import re
-import shlex
+import sqlite3
 import stat
 import sys
 import tempfile
@@ -78,10 +70,8 @@ BUDGET = 120.0  # seconds the CLI spends measuring sizes before it fails
 MAX_LISTED = 10
 HOOK_WALK = 20.0  # seconds the hook spends walking the store; a hook entry's timeout is 30
 STATE_DIR = "/tmp/awa-store-check-{}".format(os.getuid())  # shared by every client; 0700, ours, or unused
-CALL_DAYS = 3  # older call records are not read
-CLOCK = 0.05  # seconds of slack between a file's birth time and the hook's clock
-READERS = ("Read", "Glob", "Grep", "LS", "read", "view_image", "WebFetch", "WebSearch")
-BROAD = {"initiatives": 4}  # parts a folder needs below the store before naming it is evidence; else 2
+WRITE_TTL = 3 * 86400
+MAX_WRITES = 1024
 VERSION = 2  # a hook record without it holds node_modules roots only, so it is no baseline (#326)
 RULE = "procedures/agent-workspace-layout.md, \"Clones\", in agent-working-agreements"
 
@@ -102,10 +92,10 @@ EXCEPTIONS = (
     },
 )
 
-INVENTORY = ("store_check: new under the _agent/ store, and nothing shows this session made it. Leave it; its owner"
+INVENTORY = ("store_check: new under the _agent/ store, without direct write evidence for this session. Leave it; its owner"
              " handles it at closeout:\n")
 NO_BASELINE = ("store_check: no record of the _agent/ store from this session's start, so only what this session's own"
-               " calls show it made is reported here; `store_check.py check` lists everything under it.")
+               " writes confirm is attributed here; `store_check.py check` lists everything under it.")
 FIX = ("_agent/ holds what you wrote and the proof it cites. Copy real proof out beside its report, cite the commit or"
        " PR for anything you can rebuild, then move the rest to your client scratch directory, or remove it if this"
        " session made it and nothing needs it. Run `store_check.py check --under <your folder>` until it exits 0."
@@ -334,9 +324,9 @@ def cli(argv):
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("check", help="list installs, build output, clones, archives and oversized trees and files")
     run.add_argument("--store", help="the _agent/ directory (default: found above the working directory)")
-    run.add_argument("--cap-gb", type=float, default=CAP_GB, help="size cap per top-level tree, in GB")
-    run.add_argument("--budget", type=float, default=BUDGET, help="seconds allowed for the size walk")
-    run.add_argument("--under", help="report only what lies at or under this folder of a store")
+    run.add_argument("--cap-gb", type=float, help="size cap per top-level tree, in GB (default: 5)")
+    run.add_argument("--budget", type=float, help="seconds allowed for the size walk (default: 120)")
+    run.add_argument("--under", help="report scoped findings without measuring the aggregate store cap")
     scratch = sub.add_parser("scratch", help="exit 3 when a scratch path would be inside a store")
     scratch.add_argument("path")
     args = parser.parse_args(argv)
@@ -346,12 +336,16 @@ def cli(argv):
             print("store_check: {} is inside the store {}; scratch goes outside it".format(args.path, store), file=sys.stderr)
         return 3 if store else 0
     if args.under is not None:
+        if any(value is not None for value in (args.store, args.cap_gb, args.budget)):
+            run.error("--under cannot be used with --store, --cap-gb or --budget")
         return cli_under(args.under)
     store = args.store or find_store(os.getcwd())
     if not store or not os.path.isdir(store):
         print("store_check: no _agent/ store found", file=sys.stderr)
         return 2
-    problems = check(os.path.abspath(store), args.cap_gb * 1e9, args.budget)
+    cap_gb = CAP_GB if args.cap_gb is None else args.cap_gb
+    budget = BUDGET if args.budget is None else args.budget
+    problems = check(os.path.abspath(store), cap_gb * 1e9, budget)
     for line in problems:
         print(line)
     if problems:
@@ -372,14 +366,26 @@ def cli_under(path):
         top = os.path.join(top, part)
         if part == "." or is_app(top, part):
             break
-        if tree_kind(part):
-            found = [(tree_kind(part), top, None)]
+        kind = tree_kind(part)
+        if kind:
+            found = [(kind, top, None)]
+            break
+        marker = os.path.join(top, ".git")
+        try:
+            mode = os.lstat(marker).st_mode
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            unreadable.append(error)
+            break
+        if stat.S_ISDIR(mode) or stat.S_ISREG(mode):
+            found = [(".git", marker, None)]
             break
     if not found and not (top != store and is_app(top, os.path.basename(top))):
         found = scan(real, unreadable=unreadable)
     lines += [describe(finding) for finding in found if not exempt(store, finding, sound)]
     lines += ["unmeasured: {}".format(error) for error in unreadable]
-    print("\n".join(lines) or "store_check: clean under " + real)
+    print("\n".join(lines) or "store_check: no scoped findings (aggregate cap not checked) under " + real)
     return 1 if lines else 0
 
 
@@ -401,40 +407,37 @@ def refuse_store_scratch():
         sys.exit("refused: temporary files would go in the store {}; set TMPDIR outside it".format(store))
 
 
-def named_paths(payload):
-    """Every path inside a store that a tool call names: its file and folder fields, its working
-    directory, and each word of its command read against that directory and each `cd` in it."""
-    given = payload.get("tool_input")
-    given = given if isinstance(given, dict) else {}
-    bases = [given.get("workdir") or given.get("cwd") or payload.get("cwd") or os.getcwd()]
-    if not isinstance(bases[0], str):
+def confirmed_paths(payload):
+    """Extract exact successful file destinations from supported structured tool results."""
+    given, response = payload.get("tool_input"), payload.get("tool_response")
+    if not isinstance(given, dict):
         return []
-    words = [given[key] for key in ("file_path", "path", "notebook_path") if isinstance(given.get(key), str)]
-    command = given.get("command") or given.get("cmd") or given.get("input") or ""
-    if isinstance(command, list):
-        command = " ".join(word for word in command if isinstance(word, str))
-    if isinstance(command, str):
-        for line in command.splitlines():
-            lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
-            lexer.whitespace_split, lexer.commenters = True, ""
-            try:
-                tokens = list(lexer)
-            except ValueError:
-                tokens = line.split()
-            if line.startswith("*** "):  # apply_patch: `*** Add File: path`
-                tokens = [line.split(": ", 1)[-1]]
-            for before, word in zip([""] + tokens, tokens):
-                if before == "cd":
-                    bases.append(os.path.join(bases[-1], os.path.expanduser(word)))
-                words.append(word)
-                if "=" in word:
-                    words.append(word.split("=", 1)[1])
-    found = [base for base in bases if store_of(base)]
-    for word in words:
-        if word and "\0" not in word and len(word) < 1024 and not set(word) <= set("();<>|&"):
-            found.extend(os.path.join(base, os.path.expanduser(word)) for base in bases)
-    real = [os.path.realpath(path) for path in found if store_of(path)]
-    return list(dict.fromkeys(real))[:200]
+    name = payload.get("tool_name")
+    if name == "Write" and isinstance(response, dict):
+        path = given.get("file_path")
+        if isinstance(path, str) and response.get("filePath") == path and response.get("type") in ("create", "update"):
+            return [path] if os.path.isabs(path) else []
+    if name != "apply_patch" or not isinstance(response, str) or not response.startswith("Exit code: 0\n"):
+        return []
+    command = given.get("command")
+    if not isinstance(command, str) or not command.startswith("*** Begin Patch\n"):
+        return []
+    _, marker, result = response.partition("\nSuccess. Updated the following files:\n")
+    if not marker:
+        return []
+    requested = set(re.findall(r"^\*\*\* (?:Add|Update) File: ([^\r\n]+)$", command, re.MULTILINE))
+    return [line[2:] for line in result.splitlines() if line.startswith(("A ", "M ")) and line[2:] in requested]
+
+
+def file_signature(path):
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    # Invalidate a receipt if the file was subsequently replaced or modified.
+    return ":".join(str(value) for value in (info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns))
 
 
 def state_dir():
@@ -449,93 +452,53 @@ def state_dir():
     return STATE_DIR
 
 
-def record_call(payload, session):
-    """Append what a Pre- or PostToolUse says about the store: a call's paths and time, never its text."""
-    if payload.get("tool_name") in READERS:
-        return
-    paths = named_paths(payload)
-    if not paths:
-        return
-    line = {"id": payload.get("tool_use_id"), "at": time.time(), "paths": paths,
-            "end": payload["hook_event_name"] == "PostToolUse",
-            "there": [path for path in paths if os.path.lexists(path)]}
-    fd = os.open(os.path.join(state_dir(), session + ".calls"), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line) + "\n")
-
-
-def read_calls(path):
-    """The calls of one session: start, end (None while open), the paths named, and those the call made."""
-    calls, open_calls = [], {}
+def write_receipts(session, paths=()):
+    """Record verified destinations or read their current receipts. No shell or failed-tool data."""
+    database = os.path.join(state_dir(), "writes.sqlite3")
+    fd = os.open(database, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR | os.O_NONBLOCK, 0o600)
     try:
-        with open(path, encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
-    except (OSError, ValueError):
-        return []
-    for text in lines:
-        try:
-            line = json.loads(text)
-            key, at, paths, there = line["id"], float(line["at"]), list(line["paths"]), set(line["there"])
-        except (ValueError, KeyError, TypeError):
-            continue  # a line cut short
-        if not line.get("end"):
-            open_calls[key] = {"start": at, "end": None, "paths": paths, "there": there, "made": []}
-            calls.append(open_calls[key])
-        elif key is not None and key in open_calls:
-            call = open_calls.pop(key)
-            call["end"], call["made"] = at, [path for path in call["paths"] if path in there - call["there"]]
-    return calls
-
-
-def within(path, folder):
-    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
-
-
-def narrow(path, store):
-    """True when naming this folder says something about what lies in it."""
-    parts = os.path.relpath(path, store).split(os.sep)
-    return parts != ["."] and len(parts) >= BROAD.get(parts[0], 2)
-
-
-def own_call(path, store, calls):
-    """The finished call that shows this session made the finding at path, or None."""
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise OSError("write receipts are not a private file of this user")
+    finally:
+        os.close(fd)
+    connection = sqlite3.connect(database, timeout=1)
     try:
-        birth = getattr(os.lstat(path), "st_birthtime", None)
-    except OSError:
-        return None
-    for call in calls:
-        if call["end"] is None:
-            continue
-        # A made folder vouches for what came with it (a move, an unpack), not for a later writer in it.
-        if path in call["made"] or birth is not None and birth <= call["end"] + CLOCK and any(
-                within(path, made) for made in call["made"]):
-            return call
-        during = birth is not None and call["start"] - CLOCK <= birth <= call["end"] + CLOCK
-        if during and any(within(made, path) for made in call["made"]):  # a file written into a new tree
-            return call
-        named = any(within(path, folder) and (path == folder or narrow(folder, store)) for folder in call["paths"])
-        if named and during:
-            return call
-    return None
+        connection.execute("PRAGMA secure_delete = ON")
+        with connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS writes (path TEXT PRIMARY KEY, session TEXT, signature TEXT, observed REAL)"
+            )
+            now = time.time()
+            connection.execute("DELETE FROM writes WHERE observed < ?", (now - WRITE_TTL,))
+            if paths:
+                connection.executemany("INSERT OR REPLACE INTO writes VALUES (?, ?, ?, ?)",
+                                       [(path, session, signature, now) for path, signature in paths])
+                connection.execute("DELETE FROM writes WHERE rowid IN "
+                                   "(SELECT rowid FROM writes ORDER BY observed DESC, rowid DESC LIMIT -1 OFFSET ?)",
+                                   (MAX_WRITES,))
+            return dict(connection.execute("SELECT path, signature FROM writes WHERE session = ?", (session,)))
+    finally:
+        connection.close()
 
 
-def shared(path, store, call, session):
-    """True when another session's recorded call could have made it, so this session is not told it did."""
-    for name in sorted(os.listdir(STATE_DIR)):
-        full = os.path.join(STATE_DIR, name)
-        if not name.endswith(".calls") or name == session + ".calls":
+def record_write(payload, session):
+    cwd = payload.get("cwd")
+    if not isinstance(cwd, str) or not os.path.isabs(cwd):
+        return
+    paths = []
+    for candidate in confirmed_paths(payload)[:MAX_WRITES]:
+        if len(candidate) > 1024 or any(char in candidate for char in ("\0", "\n", "\r")):
             continue
-        try:
-            if time.time() - os.lstat(full).st_mtime > CALL_DAYS * 86400:
-                continue
-        except OSError:
+        absolute = os.path.abspath(os.path.join(cwd, candidate))
+        real = os.path.realpath(absolute)
+        if not store_of(real) or os.path.islink(absolute):
             continue
-        for other in read_calls(full):
-            overlap = other["end"] is None or other["end"] >= call["start"]
-            near = any(within(path, p) or within(p, path) for p in other["paths"] if narrow(p, store) or overlap)
-            if near and other["start"] <= call["end"]:
-                return True
-    return False
+        signature = file_signature(real)
+        if signature is not None:
+            paths.append((real, signature))
+    if paths:
+        write_receipts(session, paths)
 
 
 def load_state(path):
@@ -569,17 +532,20 @@ def decide(payload):
     """The hook's JSON reply, or None."""
     session = os.path.basename(str(payload.get("session_id") or "unknown"))
     event = payload.get("hook_event_name")
-    if event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
-        record_call(dict(payload, hook_event_name="PreToolUse" if event == "PreToolUse" else "PostToolUse"), session)
+    if event == "PostToolUse":
+        record_write(payload, session)
+        return None
+    if event not in ("SessionStart", "Stop"):
         return None
     state_path = os.path.join(state_dir(), session + ".json")
     state = load_state(state_path)
     store = find_store(payload.get("cwd") or os.getcwd())
     stores = [store] if store else []
-    calls = []
+    writes = {}
     if event == "Stop":
-        calls = read_calls(os.path.join(STATE_DIR, session + ".calls"))
-        stores = list(dict.fromkeys(list(state) + stores + [store_of(p) for call in calls for p in call["paths"] if store_of(p)]))
+        writes = write_receipts(session)
+        written_stores = [written_store for path in writes if (written_store := store_of(path))]
+        stores = list(dict.fromkeys(list(state) + stores + written_stores))
     walk = payload.get("walk_seconds")  # a client whose stop gets less time than ours says so
     deadline = time.monotonic() + (min(walk, HOOK_WALK) if isinstance(walk, (int, float)) else HOOK_WALK)
     mine, messages = [], []
@@ -587,7 +553,7 @@ def decide(payload):
         if event != "Stop":
             record_baseline(store, state, state_path, deadline)
             continue
-        ours, message = check_session_store(store, state, calls, session, deadline)
+        ours, message = check_session_store(store, state, writes, deadline)
         mine.extend((store, finding) for finding in ours)
         messages.extend(message)
     if event == "Stop":
@@ -598,7 +564,7 @@ def decide(payload):
     mine = [finding for _, finding in mine]
     reply = {}
     if mine:
-        reply = block("This session added this to the _agent/ store:\n" + listing(mine, ", named at the next stop") + "\n" + FIX)
+        reply = block("This session directly wrote these flagged files in the _agent/ store:\n" + listing(mine, ", named at the next stop") + "\n" + FIX)
     if messages:
         reply["systemMessage"] = "\n".join(messages)
     return reply or None
@@ -616,8 +582,8 @@ def record_baseline(store, state, state_path, deadline):
     save_state(state_path, state)
 
 
-def check_session_store(store, state, calls, session, deadline):
-    """At Stop, one store: the findings this session's calls show it made and has not been told of,
+def check_session_store(store, state, writes, deadline):
+    """At Stop, one store: the findings with confirmed writes that this session has not been told of,
     and the messages that block nothing."""
     snapshot = state.get(store)
     if not isinstance(snapshot, dict):
@@ -641,8 +607,8 @@ def check_session_store(store, state, calls, session, deadline):
     for finding in findings:
         if finding[1] in told:
             continue
-        call = own_call(finding[1], store, calls)
-        (mine if call and not shared(finding[1], store, call, session) else rest).append(finding)
+        path = finding[1]
+        (mine if path in writes and writes[path] == file_signature(path) else rest).append(finding)
     if no_baseline:
         if not snapshot.get("told"):
             messages.append(NO_BASELINE)

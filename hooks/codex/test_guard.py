@@ -270,8 +270,7 @@ class Installer(unittest.TestCase):
         for name, source in install.SOURCES.items():
             with open(source, "rb") as a, open(os.path.join(self.home, install.FOLDER, name), "rb") as b:
                 self.assertEqual(a.read(), b.read())
-        group, every_tool = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(every_tool, {"hooks": [store("PreToolUse", self.home)]})
+        group, = self.read()["hooks"]["PreToolUse"]
         for event in ("SessionStart", "PostToolUse", "Stop"):
             self.assertEqual(self.read()["hooks"][event], [{"hooks": [store(event, self.home)]}])
         self.assertEqual(group["matcher"], "Bash")
@@ -310,7 +309,6 @@ class Installer(unittest.TestCase):
         expected = json.loads(json.dumps(before))
         expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the guard, then the check
         expected["hooks"]["SessionStart"] = [{"hooks": [store("SessionStart", self.home)]}]
-        expected["hooks"]["PreToolUse"].append({"hooks": [store("PreToolUse", self.home)]})
         expected["hooks"]["PostToolUse"].append({"hooks": [store("PostToolUse", self.home)]})
         expected["hooks"]["Stop"][0]["hooks"].append(store("Stop", self.home))
         self.assertEqual(after, expected)
@@ -327,8 +325,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 1)
         self.run_install()
         after = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(after[:len(before)], before)
-        self.assertEqual(len(after), 2)
+        self.assertEqual(after, before)
         self.assertNotIn("|| true", before[0]["hooks"][0]["command"])
         self.assertEqual(self.run_install(), (0, "Already installed.\n"))
 
@@ -352,7 +349,7 @@ class Installer(unittest.TestCase):
                 else:
                     with open(script, "w", encoding="utf-8") as handle:
                         handle.write(source)
-                result = subprocess.run(["/bin/sh", "-c", store("PreToolUse", self.home)["command"]], input="{}",
+                result = subprocess.run(["/bin/sh", "-c", store("PostToolUse", self.home)["command"]], input="{}",
                                         capture_output=True, text=True)
                 self.assertEqual((result.returncode, result.stdout), (0, ""))
 
@@ -383,8 +380,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 1)
         self.assertEqual(self.run_install()[0], 0)
         groups = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]},
-                                  {"hooks": [store("PreToolUse", self.home)]}])
+        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]}])
         self.assertEqual(self.read()["hooks"]["Stop"], [{"hooks": [ours, store("Stop", self.home)]}])
 
     def test_a_changed_byte_is_drift(self):
