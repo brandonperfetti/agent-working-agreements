@@ -307,7 +307,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install()[0], 0)
         after = self.read()
         expected = json.loads(json.dumps(before))
-        expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the guard, then the check
+        expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the existing guard group
         expected["hooks"]["SessionStart"] = [{"hooks": [store("SessionStart", self.home)]}]
         expected["hooks"]["Stop"][0]["hooks"].append(store("Stop", self.home))
         self.assertEqual(after, expected)

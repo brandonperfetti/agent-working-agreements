@@ -490,8 +490,12 @@ class LookAgainTest(unittest.TestCase):
     def test_state_write_refuses_scratch_inside_a_store(self):
         store = os.path.join(self.root, "_agent")
         os.mkdir(store)
-        with self.assertRaises(OSError):
-            look_again.save_state(os.path.join(store, "hook-state", "s1.json"), {"blocks": 1})
+        alias = os.path.join(self.root, "_AGENT")
+        paths = [store, alias] if os.path.isdir(alias) else [store]
+        for path in paths:
+            with self.subTest(path=path):
+                with self.assertRaises(OSError):
+                    look_again.save_state(os.path.join(path, "hook-state", "s1.json"), {"blocks": 1})
         self.assertEqual(os.listdir(store), [])
 
     def test_a_failed_state_write_keeps_the_previous_state(self):

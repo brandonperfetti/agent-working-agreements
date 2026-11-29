@@ -322,7 +322,11 @@ def cli(argv):
     scratch.add_argument("path")
     args = parser.parse_args(argv)
     if args.command == "scratch":
-        store = store_of(args.path)
+        try:
+            store = store_of(args.path)
+        except OSError as error:
+            print("store_check: cannot verify the scratch path: {}".format(error), file=sys.stderr)
+            return 2
         if store:
             print("store_check: {} is inside the store {}; scratch goes outside it".format(args.path, store), file=sys.stderr)
         return 3 if store else 0
@@ -349,8 +353,13 @@ def cli(argv):
 
 def cli_under(path):
     """Closeout: every finding at or under path, or the tree path lies in."""
-    real, store = os.path.realpath(path), store_of(path)
-    if not store or not os.path.isdir(real):
+    try:
+        folder_info = os.stat(os.path.expanduser(path))
+        store, real = store_location(path)
+    except OSError as error:
+        print("store_check: cannot verify the closeout folder: {}".format(error), file=sys.stderr)
+        return 2
+    if not store or not stat.S_ISDIR(folder_info.st_mode):
         print("store_check: {} is not a folder in an _agent/ store".format(path), file=sys.stderr)
         return 2
     unreadable = []
@@ -395,15 +404,44 @@ def scoped_inventory(store, folder, sound, unreadable):
             return [(kind, top, None)]
 
 
-def store_of(path):
-    """The outermost existing `_agent/` a path resolves into or is, whether or not the path exists."""
-    parts = os.path.realpath(os.path.expanduser(path)).split(os.sep)
+def store_location(path):
+    """Return the outer store and path with its on-disk store spelling, or no store.
+
+    Scratch can have a missing tail. Verify its nearest existing ancestor so permission
+    errors and unresolved links cannot silently look like a path outside the store.
+    """
+    real = os.path.realpath(os.path.expanduser(path))
+    existing = real
+    while True:
+        try:
+            os.stat(existing)
+            break
+        except FileNotFoundError:
+            existing = os.path.dirname(existing)
+    parts = real.split(os.sep)
     for index, part in enumerate(parts):
-        if part == "_agent":
-            store = os.sep.join(parts[:index + 1])
-            if os.path.isdir(store):
-                return store
-    return None
+        if part.casefold() != "_agent":
+            continue
+        parent = os.sep.join(parts[:index]) or os.sep
+        alias = os.path.join(parent, part)
+        try:
+            info = os.stat(alias)
+            canonical = os.stat(os.path.join(parent, "_agent"))
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode) or not os.path.samestat(info, canonical):
+            continue
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                if entry.name.casefold() == "_agent" and os.path.samestat(info, entry.stat(follow_symlinks=False)):
+                    return entry.path, os.path.join(entry.path, *parts[index + 1:])
+        raise OSError("cannot resolve the on-disk store directory {}".format(alias))
+    return None, real
+
+
+def store_of(path):
+    """The outermost existing store a path resolves into, even for a missing scratch destination."""
+    return store_location(path)[0]
 
 
 def refuse_store_scratch():

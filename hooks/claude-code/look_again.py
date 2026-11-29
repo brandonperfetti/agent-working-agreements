@@ -44,8 +44,8 @@ in the project's own Stop hook in its .claude/settings.json.
 import datetime
 import json
 import os
-from pathlib import Path
 import re
+import runpy
 import sys
 import tempfile
 import time
@@ -277,7 +277,8 @@ def load_state(path):
 def save_state(path, state):
     """Replace the state file whole, so a concurrent read never sees it half written."""
     directory = os.path.dirname(path)
-    if "_agent" in Path(directory).resolve().parts:
+    checker = os.path.join(os.path.dirname(os.path.realpath(__file__)), "store_check.py")
+    if runpy.run_path(checker)["store_of"](directory):
         raise OSError("look-again state belongs outside the _agent store")
     os.makedirs(directory, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=directory, prefix=".state-")

@@ -439,7 +439,7 @@ class StoreCheckTest(unittest.TestCase):
             result = subprocess.run([sys.executable, "-I", SCRIPT, "check"], cwd=elsewhere, capture_output=True)
         self.assertEqual(result.returncode, 2)
 
-    # the hooks: attribution in a shared store (#326)
+    # the hooks: reporting inventory in a shared store (#326)
 
     def path(self, *parts):
         return os.path.join(self.store, *parts)
@@ -622,6 +622,34 @@ class StoreCheckTest(unittest.TestCase):
     def test_closeout_of_no_store_folder_is_a_usage_error(self):
         for path in (self.cwd, self.path("evidence", "absent"), ""):
             self.assertEqual(self.run_cli("check", "--under", path).returncode, 2, path)
+
+    def test_case_alias_resolves_to_the_outer_store_for_scratch_and_closeout(self):
+        alias = os.path.join(self.root, "_AGENT")
+        if not os.path.isdir(alias):
+            self.skipTest("filesystem does not resolve a case variant")
+        clone = ("evidence", "clone")
+        marker = self.make(*clone, ".git")
+        self.make(*clone, "_agent", "evidence", "mine", "report.md")
+        inner = os.path.join(alias, *clone, "_agent", "evidence", "mine")
+        result = self.run_cli("check", "--under", inner)
+        self.assertEqual((result.returncode, result.stdout.strip()), (1, ".git: " + marker))
+        result = self.run_cli("scratch", os.path.join(alias, "missing", "scratch"))
+        self.assertEqual(result.returncode, 3)
+        self.assertIn(self.store, result.stderr)
+        with mock.patch.object(store_check.tempfile, "gettempdir", return_value=inner):
+            with self.assertRaisesRegex(SystemExit, "temporary files would go in the store " + self.store):
+                store_check.refuse_store_scratch()
+
+    def test_unverified_store_boundary_fails_without_reporting_clean(self):
+        folder = os.path.dirname(self.make("evidence", "mine", "report.md"))
+        err = PermissionError(13, "denied", self.root)
+        for argv in (["check", "--under", folder], ["scratch", self.path("new", "scratch")]):
+            out, errors = io.StringIO(), io.StringIO()
+            with mock.patch.object(store_check.os, "scandir", side_effect=err), \
+                    mock.patch("sys.stdout", out), mock.patch("sys.stderr", errors):
+                self.assertEqual(store_check.cli(argv), 2)
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn("cannot verify", errors.getvalue())
 
     def test_scratch_inside_a_store_is_refused_however_it_is_spelled(self):
         os.symlink(self.path("evidence"), os.path.join(self.root, "link"))
