@@ -271,7 +271,7 @@ class Installer(unittest.TestCase):
             with open(source, "rb") as a, open(os.path.join(self.home, install.FOLDER, name), "rb") as b:
                 self.assertEqual(a.read(), b.read())
         group, = self.read()["hooks"]["PreToolUse"]
-        for event in ("SessionStart", "PostToolUse", "Stop"):
+        for event in ("SessionStart", "Stop"):
             self.assertEqual(self.read()["hooks"][event], [{"hooks": [store(event, self.home)]}])
         self.assertEqual(group["matcher"], "Bash")
         hook, = group["hooks"]
@@ -309,7 +309,6 @@ class Installer(unittest.TestCase):
         expected = json.loads(json.dumps(before))
         expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the guard, then the check
         expected["hooks"]["SessionStart"] = [{"hooks": [store("SessionStart", self.home)]}]
-        expected["hooks"]["PostToolUse"].append({"hooks": [store("PostToolUse", self.home)]})
         expected["hooks"]["Stop"][0]["hooks"].append(store("Stop", self.home))
         self.assertEqual(after, expected)
         self.assertEqual(len([name for name in os.listdir(self.home) if name.startswith("hooks.json.bak-")]), 1)
@@ -349,7 +348,7 @@ class Installer(unittest.TestCase):
                 else:
                     with open(script, "w", encoding="utf-8") as handle:
                         handle.write(source)
-                result = subprocess.run(["/bin/sh", "-c", store("PostToolUse", self.home)["command"]], input="{}",
+                result = subprocess.run(["/bin/sh", "-c", store("Stop", self.home)["command"]], input="{}",
                                         capture_output=True, text=True)
                 self.assertEqual((result.returncode, result.stdout), (0, ""))
 

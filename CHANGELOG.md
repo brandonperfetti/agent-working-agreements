@@ -13,12 +13,11 @@ being retrofitted onto the other.
 - **2026-11-28 — `_agent/` keeps receipts and cited proof, not builds (#326).** Clones now decides by
   location, worktree closeout requires a clean `store_check.py check --under` of your own folder, and
   scripts here refuse scratch in a store. The check names build, install and clone trees, archives,
-  databases and big files. Claude Code and trusted Codex hooks deny no commands and send a
-  session back only for an exact file confirmed by a successful structured write. Shell output
-  and OpenClaw use folder closeout. Why: about 11 GB built up unreported, and timing in a shared
-  store cannot prove who created it. Brandon approved the scope and the Gateway 13 trace
-  exception, 2026-11-28 to 2026-11-29.
-  [Decision](https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7244680237).
+  databases and big files. On Claude Code and trusted Codex, Stop reports new shared inventory
+  without assigning ownership; all clients use the explicit folder check. Why: about 11 GB built
+  up unreported, and review found false attribution in both automatic approaches. Brandon approved
+  inventory and folder closeout on 2026-11-29, along with the top-level Gateway 13 trace exception.
+  [Decision](https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7263262488).
 
 - **2026-11-28 — Focused checks before a push, hosted green before merge (#327).** A5 and B0
   item 2 run focused local checks before a push; `review-findings.md` makes the required hosted

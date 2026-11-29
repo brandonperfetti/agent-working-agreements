@@ -156,7 +156,7 @@ class InstallTest(unittest.TestCase):
     def test_the_store_check_is_registered_for_every_event_and_never_in_the_guards_group(self):
         self.run_install()
         hooks = self.read_settings()["hooks"]
-        for event, seconds in (("SessionStart", 30), ("PostToolUse", 10), ("Stop", 30)):
+        for event, seconds in (("SessionStart", 30), ("Stop", 30)):
             (group, entry), = [(g, h) for g in hooks[event] for h in g["hooks"] if "store_check.py" in h["command"]]
             self.assertNotIn("matcher", group)
             self.assertEqual(entry["timeout"], seconds)
@@ -164,12 +164,13 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(hooks["PreToolUse"][0], {"matcher": "Bash", "hooks": [
             install.hook_entry("guard_git.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
         self.assertEqual(len(hooks["PreToolUse"]), 1, "the guard is the only pre-tool hook")
+        self.assertNotIn("PostToolUse", hooks)
         self.assertNotIn("PostToolUseFailure", hooks)
 
     def test_a_store_check_that_is_missing_or_broken_denies_nothing(self):
         self.run_install()
         script = os.path.join(self.claude, "hooks", "store_check.py")
-        entry, = [c for c in commands(self.read_settings(), "PostToolUse") if "store_check" in c]
+        entry, = [c for c in commands(self.read_settings(), "Stop") if "store_check" in c]
         for source in (None, "def broken(:\n", "raise SystemExit(2)\n"):
             with self.subTest(source):
                 if source is None:
@@ -180,10 +181,9 @@ class InstallTest(unittest.TestCase):
                 result = subprocess.run(["/bin/sh", "-c", entry], input="{}", capture_output=True, text=True)
                 self.assertEqual((result.returncode, result.stdout), (0, ""))
 
-    def test_an_install_from_before_the_tool_events_is_updated_and_keeps_every_other_hook(self):
+    def test_an_existing_install_is_updated_and_keeps_every_other_hook(self):
         before = json.loads(json.dumps(OTHER_SETTINGS))
-        with unittest.mock.patch.object(install, "HOOKS", install.HOOKS[:5]), \
-                unittest.mock.patch.object(install, "REPORT_ONLY", set()):
+        with unittest.mock.patch.object(install, "REPORT_ONLY", set()):
             self.write_settings(before)
             self.run_install()
         old = self.read_settings()
@@ -197,13 +197,13 @@ class InstallTest(unittest.TestCase):
         self.assertEqual({event: kept[event] for event in old["hooks"]}, others(old))
         for event in old["hooks"]:
             self.assertEqual(len([c for c in commands(new, event) if "store_check.py" in c]),
-                             int(event in ("SessionStart", "Stop", "PostToolUse")), event)
+                             int(event in ("SessionStart", "Stop")), event)
         self.assertIn("Already installed.", self.run_install()[1])
         self.assertEqual(self.read_settings(), new)
 
     def test_keeps_foreign_store_check_hooks_with_the_same_basename(self):
         foreign = {"type": "command", "command": "/usr/bin/python3 /foreign/store_check.py", "timeout": 9}
-        events = ("SessionStart", "Stop", "PostToolUse")
+        events = ("SessionStart", "Stop")
         settings = {"hooks": {event: [{"hooks": [foreign]}] for event in events}}
         merged = install.merge_hooks(settings, "/fixture/hooks")
         for event in events:
@@ -212,6 +212,16 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(entries[0], foreign)
                 self.assertEqual(sum("/fixture/hooks/store_check.py" in entry["command"] for entry in entries), 1)
         self.assertEqual(merged, install.merge_hooks(merged, "/fixture/hooks"))
+
+    def test_updates_its_existing_home_spellings_without_duplicates(self):
+        home = os.path.expanduser("~")
+        for spelling in (home, "~", "$HOME", "${HOME}"):
+            with self.subTest(spelling=spelling):
+                existing = {"type": "command", "command": f"/usr/bin/python3 -I {spelling}/.claude/hooks/store_check.py"}
+                merged = install.merge_hooks({"hooks": {"Stop": [{"hooks": [existing]}]}})
+                self.assertEqual(len(commands(merged, "Stop")), 2)
+                self.assertNotIn(existing["command"], commands(merged, "Stop"))
+                self.assertEqual(merged, install.merge_hooks(merged))
 
     def test_keeps_other_settings_and_hooks(self):
         self.write_settings(OTHER_SETTINGS)

@@ -15,13 +15,10 @@ read. A denial's reason begins `awa-guard-codex:`.
 
 ## The store check
 
-[`../claude-code/store_check.py`](../claude-code/README.md) runs under `SessionStart`,
-`PostToolUse` and `Stop`. A successful `apply_patch` result can identify a new finding at the
-exact file it wrote. Shell additions appear as inventory and take the explicit folder check at
-closeout. The store check denies no tool command: its command ends in `|| true`, because Codex
-reads a missing script's exit 2 as a denial. New hooks require trust. Independently run the
-folder check from the AWA checkout at closeout as described in
-[worktree lifecycle](../../procedures/worktree-lifecycle.md#closeout).
+[`../claude-code/store_check.py`](../claude-code/README.md) runs at `SessionStart` and `Stop`.
+It reports new shared inventory without assigning ownership or sending the session back. New
+hooks require trust. Run the explicit folder check from the AWA checkout at closeout as described
+in [worktree lifecycle](../../procedures/worktree-lifecycle.md#closeout).
 
 ## The canary
 
@@ -42,7 +39,7 @@ From a checkout of the commit to install:
 ```
 
 The files go to `~/.codex/hooks/awa-guard/`. The installer adds the guard's entry and the
-check's four to `~/.codex/hooks.json`, backed up beside itself first, each when no entry with
+check's two to `~/.codex/hooks.json`, backed up beside itself first, each when no entry with
 exactly that command is there under its event and matcher. It reads the file again just before
 replacing it; if another writer changed it in between, it stops with that file untouched, and
 you run it again. The check is best effort: a write that lands after that read and before the

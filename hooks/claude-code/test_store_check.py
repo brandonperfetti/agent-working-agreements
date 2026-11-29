@@ -447,164 +447,85 @@ class StoreCheckTest(unittest.TestCase):
     def mkdir(self, *parts):
         return lambda: os.makedirs(self.path(*parts), exist_ok=True)
 
-    def blocked(self, session="s1"):
-        return (self.hook("Stop", session) or {}).get("reason", "")
-
-    def post(self, tool, given, response, session="s1", cwd=None, event="PostToolUse"):
-        self.assertIsNone(store_check.decide({
-            "session_id": session, "cwd": cwd or self.root, "tool_name": tool,
-            "hook_event_name": event, "tool_input": given, "tool_response": response,
-        }))
-
-    def write(self, path, session="s1"):
-        self.post("Write", {"file_path": path, "content": "synthetic-content"},
-                  {"type": "create", "filePath": path}, session)
-
-    def test_exact_confirmed_writes_send_back_only_the_writer_once(self):
-        self.hook("SessionStart", "reader")
-        self.hook("SessionStart", "writer")
-        path = self.sized("evidence", "run", "a.sqlite", size=11 * 2**20)
-        self.write(path, "writer")
-        self.post("Read", {"file_path": path}, {}, "reader")
-        self.assertIn(path, self.hook("Stop", "reader")["systemMessage"])
-        self.assertIn(path, self.blocked("writer"))
-        self.assertIsNone(self.hook("Stop", "writer"))
-
-    def test_shell_arguments_and_other_writers_are_never_attributed_or_retained(self):
+    def test_stop_lists_shared_inventory_without_sending_back_or_recording_tool_data(self):
         self.hook("SessionStart")
+        credential = "synthetic-credential"
         path = self.path("evidence", "run", "dist")
         os.makedirs(path)
-        secret = "Authorization: Bearer synthetic-credential"
-        for cwd, command in ((os.path.dirname(path), "curl -H '" + secret + "' https://example.invalid"),
-                             (self.root, "cd _agent/evidence/run; sleep 0.2; ls -l '" + secret + "'")):
-            for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
-                self.post("Bash", {"command": command}, {"stdout": secret}, cwd=cwd, event=event)
+        for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+            for tool in ("Bash", "Write", "apply_patch"):
+                reply = store_check.decide({
+                    "hook_event_name": event, "session_id": "s1", "cwd": os.path.dirname(path),
+                    "tool_name": tool, "tool_input": {"command": credential}, "tool_response": credential,
+                })
+                self.assertIsNone(reply)
         self.assertEqual(os.listdir(store_check.STATE_DIR), ["s1.json"])
         reply = self.hook("Stop")
+        self.assertEqual(list(reply), ["systemMessage"])
         self.assertIn(path, reply["systemMessage"])
-        self.assertNotIn("decision", reply)
+        self.assertIn("new shared inventory", reply["systemMessage"])
+        self.assertIn("check --under <your folder>", reply["systemMessage"])
+        with open(os.path.join(store_check.STATE_DIR, "s1.json"), encoding="utf-8") as handle:
+            self.assertNotIn(credential, handle.read())
         self.assertIsNone(self.hook("Stop"))
 
-    def test_failed_mismatched_and_unconfirmed_writes_are_inventory(self):
+    def test_replacements_before_stop_are_never_attributed(self):
         self.hook("SessionStart")
-        for name, evidence in (
-            ("failed", {"event": "PostToolUseFailure"}),
-            ("mismatch", {"response": {"type": "create", "filePath": "/other"}}),
-            ("unknown", {"response": {"error": "not written"}}),
-        ):
-            path = self.sized("evidence", name + ".zip", size=11 * 2**20)
-            self.post("Write", {"file_path": path}, evidence.get("response", {"filePath": path, "type": "create"}),
-                      event=evidence.get("event", "PostToolUse"))
-        reply = self.hook("Stop")
-        self.assertNotIn("decision", reply)
-        for name in ("failed", "mismatch", "unknown"):
-            self.assertIn(name + ".zip", reply["systemMessage"])
-
-    def test_codex_uses_successful_patch_destinations_without_saving_patch_contents(self):
-        self.hook("SessionStart")
-        path = self.make("evidence", "space folder", ".git")
-        extra = self.make("evidence", "other", ".git")
-        name = os.path.relpath(path, self.root)
-        result = "Exit code: 0\nOutput:\nSuccess. Updated the following files:\nA " + name
-        patch = "*** Begin Patch\n*** Add File: " + name + "\n+synthetic-secret\n*** End Patch"
-        self.post("apply_patch", {"command": patch}, result + "\nA " + os.path.relpath(extra, self.root))
-        reply = self.hook("Stop")
-        self.assertIn(path, reply["reason"])
-        self.assertIn(extra, reply["systemMessage"])
-        with open(os.path.join(store_check.STATE_DIR, "writes.sqlite3"), "rb") as handle:
-            self.assertNotIn(b"synthetic-secret", handle.read())
-
-    def test_writing_within_a_build_tree_does_not_attribute_its_parent(self):
-        self.hook("SessionStart")
-        path = self.sized("evidence", "run", "dist", "data.zip", size=11 * 2**20)
-        self.write(path)
-        reply = self.hook("Stop")
-        self.assertNotIn("decision", reply)
-        self.assertIn(os.path.dirname(path), reply["systemMessage"])
-
-    def test_replaced_file_invalidates_its_receipt(self):
-        self.hook("SessionStart")
-        path = self.sized("evidence", "data.zip", size=11 * 2**20)
-        self.write(path)
+        path = self.make("evidence", "x.zip", size=4)
         replacement = self.sized("evidence", "replacement", size=11 * 2**20)
         os.replace(replacement, path)
-        self.assertNotIn("decision", self.hook("Stop"))
-
-    def test_expired_and_over_limit_receipts_cannot_attribute(self):
-        self.hook("SessionStart")
-        first = self.sized("evidence", "1.zip", size=11 * 2**20)
-        second = self.sized("evidence", "2.zip", size=11 * 2**20)
-        third = self.sized("evidence", "3.zip", size=11 * 2**20)
-        now = store_check.time.time()
-        with mock.patch.object(store_check, "MAX_WRITES", 1):
-            with mock.patch.object(store_check.time, "time", return_value=now - store_check.WRITE_TTL - 1):
-                self.write(first)
-            self.write(second)
-            self.write(third)
         reply = self.hook("Stop")
-        self.assertNotIn(first, reply["reason"])
-        self.assertNotIn(second, reply["reason"])
-        self.assertIn(third, reply["reason"])
-        self.assertIn(first, reply["systemMessage"])
-        self.assertIn(second, reply["systemMessage"])
+        self.assertEqual(list(reply), ["systemMessage"])
+        self.assertIn(path, reply["systemMessage"])
 
-    def test_findings_there_at_the_start_never_block(self):
-        path = self.sized("evidence", "old.zip", size=11 * 2**20)
+    def test_findings_present_at_session_start_are_not_reported(self):
+        self.make("evidence", "old", "dist", "x")
         self.hook("SessionStart")
-        self.write(path)
         self.assertIsNone(self.hook("Stop"))
 
     def test_a_client_may_shorten_the_walk_and_never_lengthen_it(self):
         for given, limit in ((11, 11), (999, store_check.HOOK_WALK), ("x", store_check.HOOK_WALK)):
-            with mock.patch.object(store_check, "check_session_store", return_value=([], [])) as walk, \
+            with mock.patch.object(store_check, "check_session_store", return_value=[]) as walk, \
                     mock.patch.object(store_check.time, "monotonic", return_value=0.0):
                 store_check.decide({"hook_event_name": "Stop", "session_id": "w", "cwd": self.cwd, "walk_seconds": given})
-            self.assertEqual(walk.call_args[0][3], limit)
+            self.assertEqual(walk.call_args[0][2], limit)
 
-    def test_findings_past_the_tenth_are_named_at_the_next_stop(self):
+    def test_inventory_lists_ten_and_points_to_a_complete_walk(self):
         self.hook("SessionStart")
         for n in range(11):
-            self.write(self.sized("evidence", "r{:02d}".format(n), "a.zip", size=11 * 2**20))
-        first, second = self.blocked(), self.blocked()
-        self.assertIn("and 1 more", first)
-        self.assertNotIn("r10", first)
-        self.assertIn("r10", second)
+            self.make("evidence", "r{:02d}".format(n), "dist", "x")
+        message = self.hook("Stop")["systemMessage"]
+        self.assertIn("and 1 more (run the whole-store check to list all)", message)
+        self.assertNotIn("r10", message)
         self.assertIsNone(self.hook("Stop"))
 
-    def test_the_ten_named_are_counted_across_both_stores(self):
+    def test_stop_can_check_both_stores_if_each_has_a_baseline(self):
         second = os.path.join(self.root, "workspace", "_agent")
         os.makedirs(second)
         self.hook("SessionStart")
-        for n in range(6):
-            self.write(self.sized("evidence", "a{}".format(n), "a.zip", size=11 * 2**20))
-            folder = "{}/evidence/b{}".format(second, n)
-            os.makedirs(folder)
-            path = os.path.join(folder, "a.zip")
-            with open(path, "wb") as handle:
-                handle.truncate(11 * 2**20)
-            self.write(path)
-        text = self.blocked() + self.blocked()
-        for n in range(6):
-            self.assertEqual(text.count("/a{}/a.zip".format(n)), 1)
-            self.assertEqual(text.count("/b{}/a.zip".format(n)), 1)
+        store_check.decide({"hook_event_name": "SessionStart", "session_id": "s1", "cwd": os.path.dirname(second)})
+        self.make("evidence", "a", "dist", "x")
+        os.makedirs(os.path.join(second, "evidence", "b", "dist"))
+        message = self.hook("Stop")["systemMessage"]
+        self.assertIn("/a/dist", message)
+        self.assertIn("/b/dist", message)
 
     def test_a_resume_keeps_the_first_baseline(self):
         self.hook("SessionStart")
-        self.write(self.sized("evidence", "a.zip", size=11 * 2**20))
+        self.make("evidence", "run", "dist", "x")
         self.hook("SessionStart")
-        self.assertIn("a.zip", self.blocked())
+        self.assertIn("dist", self.hook("Stop")["systemMessage"])
 
-    def test_no_baseline_says_so_once_blames_nobody_and_still_names_what_a_call_made(self):
-        self.mkdir("evidence", "old", "dist")()
+    def test_no_baseline_says_so_once_and_reports_later_inventory(self):
+        self.make("evidence", "old", "dist", "x")
         reply = self.hook("Stop")
         self.assertEqual(list(reply), ["systemMessage"])
         self.assertIn("no record", reply["systemMessage"])
         self.assertIsNone(self.hook("Stop"))
-        path = self.sized("evidence", "a.zip", size=11 * 2**20)
-        self.write(path)
-        self.assertIn(path, self.blocked())
+        path = os.path.dirname(self.make("evidence", "new", "dist", "x"))
+        self.assertIn(path, self.hook("Stop")["systemMessage"])
 
-    def test_a_record_from_before_the_new_kinds_blames_nobody(self):
+    def test_a_record_from_before_the_new_kinds_gets_a_fresh_baseline(self):
         self.sized("evidence", "seed.tar.gz", size=11 * 2**20)
         store_check.state_dir()
         store_check.save_state(os.path.join(store_check.STATE_DIR, "s1.json"), {self.store: {"seen": [], "reported": []}})
@@ -613,16 +534,16 @@ class StoreCheckTest(unittest.TestCase):
         self.assertEqual(list(reply), ["systemMessage"])
         self.assertIn("no record", reply["systemMessage"])
 
-    def test_a_walk_that_fails_blocks_nothing_and_says_so_once(self):
+    def test_a_walk_that_fails_says_so_once_and_then_reports_when_it_recovers(self):
         for failure in (mock.patch.object(store_check, "HOOK_WALK", -1),
                         mock.patch.object(store_check, "scan", side_effect=PermissionError(13, "denied", self.store))):
             session = "w{}".format(id(failure))
             self.hook("SessionStart", session)
-            self.write(self.sized("evidence", session, "a.zip", size=11 * 2**20), session)
+            self.make("evidence", session, "dist", "x")
             with failure:
                 self.assertIn("checked nothing", self.hook("Stop", session)["systemMessage"])
                 self.assertIsNone(self.hook("Stop", session))
-            self.assertIn(session, self.blocked(session), "a later walk still names it")
+            self.assertIn(session, self.hook("Stop", session)["systemMessage"])
 
     def test_a_state_folder_others_can_write_is_refused_out_loud(self):
         os.makedirs(store_check.STATE_DIR)
@@ -667,6 +588,27 @@ class StoreCheckTest(unittest.TestCase):
                 result = self.run_cli("check", "--under", self.path("evidence", folder, "docs", "nested"))
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout.strip(), ".git: " + self.path("evidence", folder, ".git"))
+
+    def test_closeout_rejects_multiple_folders(self):
+        dirty = os.path.dirname(self.make("evidence", "dirty", "dist", "x"))
+        clean = os.path.dirname(self.make("evidence", "clean", "x"))
+        result = self.run_cli("check", "--under", os.path.dirname(dirty), "--under", clean)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--under accepts exactly one folder", result.stderr)
+
+    def test_closeout_detects_a_clone_marker_at_the_store_root(self):
+        marker = self.make(".git")
+        folder = os.path.dirname(self.make("evidence", "mine", "report.md"))
+        result = self.run_cli("check", "--under", folder)
+        self.assertEqual((result.returncode, result.stdout.strip()), (1, ".git: " + marker))
+
+    def test_closeout_identifies_the_stored_spelling_of_a_tree(self):
+        stored = os.path.dirname(self.make("evidence", "dist", "x"))
+        alias = self.path("evidence", "DIST")
+        if not os.path.isdir(alias):
+            self.skipTest("filesystem does not resolve a case variant")
+        result = self.run_cli("check", "--under", alias)
+        self.assertEqual((result.returncode, result.stdout.strip()), (1, "dist: " + stored))
 
     def test_closeout_rejects_whole_store_options(self):
         folder = os.path.dirname(self.make("evidence", "mine", "report.md"))

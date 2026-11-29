@@ -50,8 +50,6 @@ HOOKS = [
     ("Stop", None, "look_again.py", {"timeout": 30}),
     ("SessionStart", None, "store_check.py", {"timeout": 30}),
     ("Stop", None, "store_check.py", {"timeout": 30}),
-    # Every tool, not Bash alone: a Write or Edit makes files in the store too.
-    ("PostToolUse", None, "store_check.py", {"timeout": 10}),
 ]
 # Hooks that only report. Python exits 2 when the script is missing, and Claude Code reads a 2 as a
 # denial, on every tool here: so their command ends in success whatever happened.
@@ -83,7 +81,20 @@ def runs_script(command, script, *, exact_path=False):
             if argv[0] in ("-c", "-m"):
                 return False
             argv = argv[2:] if argv[0] in ("-W", "-X") else argv[1:]
-    return bool(argv) and (argv[0] if exact_path else os.path.basename(argv[0])) == script
+    if not argv:
+        return False
+    if exact_path:
+        return installed_path(argv[0]) == installed_path(script)
+    return os.path.basename(argv[0]) == script
+
+
+def installed_path(path):
+    """Compare the installer's supported spellings of the same HOME-relative hook."""
+    home = os.path.expanduser("~")
+    for prefix in ("~/", "$HOME/", "${HOME}/"):
+        if path.startswith(prefix):
+            return os.path.join(home, path[len(prefix):])
+    return path
 
 
 def well_formed(settings):

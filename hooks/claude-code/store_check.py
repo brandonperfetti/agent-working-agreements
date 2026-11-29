@@ -29,13 +29,10 @@ With no --store it uses the agent root found by walking upward from the working 
     store_check.py check --under PATH     # closeout: only what lies at or under this folder
     store_check.py scratch PATH           # exit 3 when PATH would be inside a store; scripts call it
 
-As a hook on Claude Code or Codex (no arguments, the hook's JSON on
-stdin): it denies no command and always exits 0. SessionStart records the store's findings as the
-baseline. PostToolUse records only exact files confirmed by a successful structured Write or
-apply_patch. Stop sends the agent back once for a new finding at that exact file while its identity
-and metadata still match. Other new findings appear as inventory. Shell output and enclosing
-build directories are checked at folder closeout. Command text and file contents are never saved.
-Write receipts expire after three days and are bounded in the private client-shared STATE_DIR.
+As a hook on Claude Code or Codex (no arguments, the hook's JSON on stdin): SessionStart
+records the store's findings as the baseline. Stop reports newer findings as shared inventory.
+It does not assign ownership or send a session back. The explicit folder check is required at
+closeout on every client. The hook saves inventory paths only in private per-session state.
 
 An app is not scanned: a folder whose name ends in `.app`, or one holding `Resources/app.asar`
 (an app's contents copied without their `.app` folder), except one named `node_modules`. The walk does not enter it, and never
@@ -59,7 +56,6 @@ import argparse
 import json
 import os
 import re
-import sqlite3
 import stat
 import sys
 import tempfile
@@ -70,8 +66,6 @@ BUDGET = 120.0  # seconds the CLI spends measuring sizes before it fails
 MAX_LISTED = 10
 HOOK_WALK = 20.0  # seconds the hook spends walking the store; a hook entry's timeout is 30
 STATE_DIR = "/tmp/awa-store-check-{}".format(os.getuid())  # shared by every client; 0700, ours, or unused
-WRITE_TTL = 3 * 86400
-MAX_WRITES = 1024
 VERSION = 2  # a hook record without it holds node_modules roots only, so it is no baseline (#326)
 RULE = "procedures/agent-workspace-layout.md, \"Clones\", in agent-working-agreements"
 
@@ -88,18 +82,15 @@ EXCEPTIONS = (
         "path": "evidence/2026-11-18-gateway-13-fs_usage.txt",
         "kind": "large file",
         "reason": "Retain the filesystem trace used as proof in the Gateway 13 investigation.",
-        "receipt": "https://github.com/brandonperfetti/agent-working-agreements/issues/326",
+        "receipt": "https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7263262488",
     },
 )
 
-INVENTORY = ("store_check: new under the _agent/ store, without direct write evidence for this session. Leave it; its owner"
-             " handles it at closeout:\n")
-NO_BASELINE = ("store_check: no record of the _agent/ store from this session's start, so only what this session's own"
-               " writes confirm is attributed here; `store_check.py check` lists everything under it.")
-FIX = ("_agent/ holds what you wrote and the proof it cites. Copy real proof out beside its report, cite the commit or"
-       " PR for anything you can rebuild, then move the rest to your client scratch directory, or remove it if this"
-       " session made it and nothing needs it. Run `store_check.py check --under <your folder>` until it exits 0."
-       " Where one is not yours after all, leave it and say so in one line. The rule: " + RULE + ".")
+CLOSEOUT = ("/usr/bin/python3 hooks/claude-code/store_check.py check --under <your folder>"
+            " from the AWA checkout")
+INVENTORY = "store_check: new shared inventory under {}:"
+NO_BASELINE = ("store_check: no record of {} from this session's start; using the current inventory as the baseline."
+               " Run the folder closeout check: " + CLOSEOUT + ".")
 
 
 class OutOfTime(Exception):
@@ -326,7 +317,7 @@ def cli(argv):
     run.add_argument("--store", help="the _agent/ directory (default: found above the working directory)")
     run.add_argument("--cap-gb", type=float, help="size cap per top-level tree, in GB (default: 5)")
     run.add_argument("--budget", type=float, help="seconds allowed for the size walk (default: 120)")
-    run.add_argument("--under", help="report scoped findings without measuring the aggregate store cap")
+    run.add_argument("--under", action="append", help="report scoped findings without measuring the aggregate store cap")
     scratch = sub.add_parser("scratch", help="exit 3 when a scratch path would be inside a store")
     scratch.add_argument("path")
     args = parser.parse_args(argv)
@@ -336,9 +327,11 @@ def cli(argv):
             print("store_check: {} is inside the store {}; scratch goes outside it".format(args.path, store), file=sys.stderr)
         return 3 if store else 0
     if args.under is not None:
+        if len(args.under) != 1:
+            run.error("--under accepts exactly one folder")
         if any(value is not None for value in (args.store, args.cap_gb, args.budget)):
             run.error("--under cannot be used with --store, --cap-gb or --budget")
-        return cli_under(args.under)
+        return cli_under(args.under[0])
     store = args.store or find_store(os.getcwd())
     if not store or not os.path.isdir(store):
         print("store_check: no _agent/ store found", file=sys.stderr)
@@ -360,33 +353,46 @@ def cli_under(path):
     if not store or not os.path.isdir(real):
         print("store_check: {} is not a folder in an _agent/ store".format(path), file=sys.stderr)
         return 2
-    unreadable, sound, lines = [], exceptions()[0], exceptions()[1]
-    found, top = [], store
-    for part in os.path.relpath(real, store).split(os.sep):
-        top = os.path.join(top, part)
-        if part == "." or is_app(top, part):
-            break
-        kind = tree_kind(part)
-        if kind:
-            found = [(kind, top, None)]
-            break
-        marker = os.path.join(top, ".git")
-        try:
-            mode = os.lstat(marker).st_mode
-        except FileNotFoundError:
-            continue
-        except OSError as error:
-            unreadable.append(error)
-            break
-        if stat.S_ISDIR(mode) or stat.S_ISREG(mode):
-            found = [(".git", marker, None)]
-            break
-    if not found and not (top != store and is_app(top, os.path.basename(top))):
-        found = scan(real, unreadable=unreadable)
+    unreadable = []
+    sound, lines = exceptions()
+    try:
+        found = scoped_inventory(store, real, sound, unreadable)
+    except OSError as error:
+        found = []
+        unreadable.append(error)
     lines += [describe(finding) for finding in found if not exempt(store, finding, sound)]
     lines += ["unmeasured: {}".format(error) for error in unreadable]
     print("\n".join(lines) or "store_check: no scoped findings (aggregate cap not checked) under " + real)
     return 1 if lines else 0
+
+
+def scoped_inventory(store, folder, sound, unreadable):
+    """Use stored directory names, including the store root's own clone marker."""
+    top = store
+    parts = [] if folder == store else os.path.relpath(folder, store).split(os.sep)
+    for part in parts + [None]:
+        child = os.stat(os.path.join(top, part)) if part is not None else None
+        selected = None
+        with os.scandir(top) as entries:
+            for entry in entries:
+                if entry.name == ".git" and (entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False)):
+                    marker = (".git", entry.path, None)
+                    if not exempt(store, marker, sound):
+                        return [marker]
+                if child is not None and entry.inode() == child.st_ino and entry.is_dir(follow_symlinks=False):
+                    if os.path.samestat(entry.stat(follow_symlinks=False), child):
+                        selected = entry.path
+        if part is None:
+            return scan(top, unreadable=unreadable)
+        if selected is None:
+            raise OSError("cannot resolve the on-disk directory {}".format(os.path.join(top, part)))
+        top = selected
+        name = os.path.basename(top)
+        if is_app(top, name):
+            return []
+        kind = tree_kind(name)
+        if kind:
+            return [(kind, top, None)]
 
 
 def store_of(path):
@@ -407,39 +413,6 @@ def refuse_store_scratch():
         sys.exit("refused: temporary files would go in the store {}; set TMPDIR outside it".format(store))
 
 
-def confirmed_paths(payload):
-    """Extract exact successful file destinations from supported structured tool results."""
-    given, response = payload.get("tool_input"), payload.get("tool_response")
-    if not isinstance(given, dict):
-        return []
-    name = payload.get("tool_name")
-    if name == "Write" and isinstance(response, dict):
-        path = given.get("file_path")
-        if isinstance(path, str) and response.get("filePath") == path and response.get("type") in ("create", "update"):
-            return [path] if os.path.isabs(path) else []
-    if name != "apply_patch" or not isinstance(response, str) or not response.startswith("Exit code: 0\n"):
-        return []
-    command = given.get("command")
-    if not isinstance(command, str) or not command.startswith("*** Begin Patch\n"):
-        return []
-    _, marker, result = response.partition("\nSuccess. Updated the following files:\n")
-    if not marker:
-        return []
-    requested = set(re.findall(r"^\*\*\* (?:Add|Update) File: ([^\r\n]+)$", command, re.MULTILINE))
-    return [line[2:] for line in result.splitlines() if line.startswith(("A ", "M ")) and line[2:] in requested]
-
-
-def file_signature(path):
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return None
-    if not stat.S_ISREG(info.st_mode):
-        return None
-    # Invalidate a receipt if the file was subsequently replaced or modified.
-    return ":".join(str(value) for value in (info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns))
-
-
 def state_dir():
     """STATE_DIR, made if absent; OSError unless it is a real folder of ours that no one else can write."""
     try:
@@ -450,55 +423,6 @@ def state_dir():
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise OSError("{} is not a private folder of this user".format(STATE_DIR))
     return STATE_DIR
-
-
-def write_receipts(session, paths=()):
-    """Record verified destinations or read their current receipts. No shell or failed-tool data."""
-    database = os.path.join(state_dir(), "writes.sqlite3")
-    fd = os.open(database, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR | os.O_NONBLOCK, 0o600)
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise OSError("write receipts are not a private file of this user")
-    finally:
-        os.close(fd)
-    connection = sqlite3.connect(database, timeout=1)
-    try:
-        connection.execute("PRAGMA secure_delete = ON")
-        with connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS writes (path TEXT PRIMARY KEY, session TEXT, signature TEXT, observed REAL)"
-            )
-            now = time.time()
-            connection.execute("DELETE FROM writes WHERE observed < ?", (now - WRITE_TTL,))
-            if paths:
-                connection.executemany("INSERT OR REPLACE INTO writes VALUES (?, ?, ?, ?)",
-                                       [(path, session, signature, now) for path, signature in paths])
-                connection.execute("DELETE FROM writes WHERE rowid IN "
-                                   "(SELECT rowid FROM writes ORDER BY observed DESC, rowid DESC LIMIT -1 OFFSET ?)",
-                                   (MAX_WRITES,))
-            return dict(connection.execute("SELECT path, signature FROM writes WHERE session = ?", (session,)))
-    finally:
-        connection.close()
-
-
-def record_write(payload, session):
-    cwd = payload.get("cwd")
-    if not isinstance(cwd, str) or not os.path.isabs(cwd):
-        return
-    paths = []
-    for candidate in confirmed_paths(payload)[:MAX_WRITES]:
-        if len(candidate) > 1024 or any(char in candidate for char in ("\0", "\n", "\r")):
-            continue
-        absolute = os.path.abspath(os.path.join(cwd, candidate))
-        real = os.path.realpath(absolute)
-        if not store_of(real) or os.path.islink(absolute):
-            continue
-        signature = file_signature(real)
-        if signature is not None:
-            paths.append((real, signature))
-    if paths:
-        write_receipts(session, paths)
 
 
 def load_state(path):
@@ -532,42 +456,26 @@ def decide(payload):
     """The hook's JSON reply, or None."""
     session = os.path.basename(str(payload.get("session_id") or "unknown"))
     event = payload.get("hook_event_name")
-    if event == "PostToolUse":
-        record_write(payload, session)
-        return None
     if event not in ("SessionStart", "Stop"):
         return None
     state_path = os.path.join(state_dir(), session + ".json")
     state = load_state(state_path)
     store = find_store(payload.get("cwd") or os.getcwd())
     stores = [store] if store else []
-    writes = {}
     if event == "Stop":
-        writes = write_receipts(session)
-        written_stores = [written_store for path in writes if (written_store := store_of(path))]
-        stores = list(dict.fromkeys(list(state) + stores + written_stores))
+        stores = list(dict.fromkeys(list(state) + stores))
     walk = payload.get("walk_seconds")  # a client whose stop gets less time than ours says so
     deadline = time.monotonic() + (min(walk, HOOK_WALK) if isinstance(walk, (int, float)) else HOOK_WALK)
-    mine, messages = [], []
-    for store in stores:
-        if event != "Stop":
+    if event == "SessionStart":
+        if store:
             record_baseline(store, state, state_path, deadline)
-            continue
-        ours, message = check_session_store(store, state, writes, deadline)
-        mine.extend((store, finding) for finding in ours)
-        messages.extend(message)
-    if event == "Stop":
-        # Only the findings this reply names are marked, so the next stop names the next ten (#287).
-        for store, finding in mine[:MAX_LISTED]:
-            state[store]["reported"].append(finding[1])
+        return None
+    messages = []
+    for store in stores:
+        messages.extend(check_session_store(store, state, deadline))
+    if stores:
         save_state(state_path, state)
-    mine = [finding for _, finding in mine]
-    reply = {}
-    if mine:
-        reply = block("This session directly wrote these flagged files in the _agent/ store:\n" + listing(mine, ", named at the next stop") + "\n" + FIX)
-    if messages:
-        reply["systemMessage"] = "\n".join(messages)
-    return reply or None
+    return {"systemMessage": "\n".join(messages)} if messages else None
 
 
 def record_baseline(store, state, state_path, deadline):
@@ -582,42 +490,33 @@ def record_baseline(store, state, state_path, deadline):
     save_state(state_path, state)
 
 
-def check_session_store(store, state, writes, deadline):
-    """At Stop, one store: the findings with confirmed writes that this session has not been told of,
-    and the messages that block nothing."""
+def check_session_store(store, state, deadline):
+    """Report changes against a known baseline, with no claim about their owner."""
     snapshot = state.get(store)
     if not isinstance(snapshot, dict):
         snapshot = {"seen": [], "reported": [], "baseline": False}
-    # A record from before #326 holds node_modules roots only: what it names was still there before.
     if snapshot.get("version") != VERSION:
         snapshot["baseline"] = False
     state[store] = snapshot
-    messages = []
-    no_baseline = snapshot.get("baseline") is False
     try:
         findings = reported(store, deadline)
     except (OutOfTime, OSError):
-        if not snapshot.get("unwalked"):
-            snapshot["unwalked"] = True
-            messages.append("store_check: the walk of {} did not finish, so this stop checked nothing there; run"
-                            " `store_check.py check --under <your folder>`.".format(store))
-        return [], messages
+        if snapshot.get("unwalked"):
+            return []
+        snapshot["unwalked"] = True
+        return ["store_check: the walk of {} did not finish, so this stop checked nothing there."
+                " Run the folder closeout check: {}.".format(store, CLOSEOUT)]
+    snapshot.pop("unwalked", None)
+    if snapshot.pop("baseline", None) is False:
+        snapshot.update(seen=[finding[1] for finding in findings], reported=[], version=VERSION)
+        return [NO_BASELINE.format(store)]
     told = set(snapshot.get("seen", [])) | set(snapshot.get("reported", []))
-    mine, rest = [], []
-    for finding in findings:
-        if finding[1] in told:
-            continue
-        path = finding[1]
-        (mine if path in writes and writes[path] == file_signature(path) else rest).append(finding)
-    if no_baseline:
-        if not snapshot.get("told"):
-            messages.append(NO_BASELINE)
-    elif rest:
-        messages.append(INVENTORY + listing(rest, " (`store_check.py check` lists them all)"))
-    snapshot.pop("baseline", None)  # what this walk saw is told or marked, so it is the baseline from here on
-    snapshot.update(told=True, version=VERSION, reported=sorted(
-        set(snapshot.get("reported", [])) | {finding[1] for finding in rest}))
-    return mine, messages
+    fresh = [finding for finding in findings if finding[1] not in told]
+    if not fresh:
+        return []
+    snapshot["reported"] = sorted(set(snapshot.get("reported", [])) | {finding[1] for finding in fresh})
+    return ["\n".join((INVENTORY.format(store), listing(fresh, " (run the whole-store check to list all)"),
+                       "Run the folder closeout check: " + CLOSEOUT + "."))]
 
 
 def listing(findings, rest):
@@ -626,10 +525,6 @@ def listing(findings, rest):
     if len(findings) > MAX_LISTED:
         lines.append("- and {} more{}".format(len(findings) - MAX_LISTED, rest))
     return "\n".join(lines)
-
-
-def block(reason):
-    return {"decision": "block", "reason": reason}
 
 
 def main(argv):
@@ -642,8 +537,8 @@ def main(argv):
     except Exception as error:  # a broken check must never trap the agent or fail its command
         print("store_check: {}".format(error), file=sys.stderr)
         if isinstance(payload, dict) and payload.get("hook_event_name") == "Stop":  # never a silent pass
-            print(json.dumps({"systemMessage": "store_check: this stop was not checked ({}); run `store_check.py check"
-                                               " --under <your folder>`.".format(error)}))
+            print(json.dumps({"systemMessage": "store_check: this stop was not checked ({}). Run the folder"
+                                               " closeout check: {}.".format(error, CLOSEOUT)}))
         return 0
     if reply:
         print(json.dumps(reply))

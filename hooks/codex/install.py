@@ -3,7 +3,7 @@
 
 Copies guard.py, ../claude-code/guard_git.py and ../claude-code/store_check.py into
 ~/.codex/hooks/awa-guard/ and adds to ~/.codex/hooks.json each entry of ENTRIES (the guard under
-PreToolUse, matcher Bash; the store check under four events) when no entry with exactly that command
+PreToolUse, matcher Bash; the store check at SessionStart and Stop) when no entry with exactly that command
 is there under its event and matcher. It never removes or rewrites an entry, its own older ones included: --check reports
 an entry that differs, and it is edited by hand. It reads hooks.json again just before it replaces
 it, and stops when the file has changed since the first read; a write that lands after that
@@ -40,7 +40,6 @@ HOOK_TIMEOUT = 30  # seconds; guard.py gives the guard 10 and must answer before
 ENTRIES = [
     (EVENT, MATCHER, SCRIPT, HOOK_TIMEOUT),
     ("SessionStart", None, "store_check.py", 30),
-    ("PostToolUse", None, "store_check.py", 10),
     ("Stop", None, "store_check.py", 30),
 ]
 
@@ -194,7 +193,7 @@ def main(argv=None):
         except RuntimeError:
             sys.exit("{} changed while installing; nothing written to it. Run the installer again.".format(hooks_path))
     print("Installed. Codex skips each hook until you trust it: run /hooks in the Codex CLI, trust the")
-    print("guard and the store check's four entries, then")
+    print("guard and the store check's two entries, then")
     print("check that `gh pr merge --help` is refused with `awa-guard-codex:` in a new session.")
     return 0
 
