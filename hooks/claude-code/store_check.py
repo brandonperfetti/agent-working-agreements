@@ -93,7 +93,14 @@ ARCHIVES = tuple(base + form for base in (".tar.gz", ".tgz", ".zip", ".dmg", ".j
 DATED_BACKUP = re.compile(r"\.bak[-.][^/]*$")  # `x.sqlite.bak-pre-fix-20261027` reads as `x.sqlite.bak`
 EXEMPTIBLE = ("node_modules",) + TREES + ("archive", "large file")
 FIELDS = ("path", "kind", "reason", "receipt")
-EXCEPTIONS = ()  # documented evidence/ exceptions, in the format the docstring gives; none yet
+EXCEPTIONS = (
+    {
+        "path": "evidence/2026-11-18-gateway-13-fs_usage.txt",
+        "kind": "large file",
+        "reason": "Retain the filesystem trace used as proof in the Gateway 13 investigation.",
+        "receipt": "https://github.com/brandonperfetti/agent-working-agreements/issues/326",
+    },
+)
 
 INVENTORY = ("store_check: new under the _agent/ store, and nothing shows this session made it. Leave it; its owner"
              " handles it at closeout:\n")
