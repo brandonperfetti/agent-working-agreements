@@ -10,6 +10,15 @@ simply in order. A bare `(n)` after a source — "CodeRabbit on claude-skills #6
 of amendments in that batch**, not an ordinal; the two notations predate each other and neither is
 being retrofitted onto the other.
 
+- **2026-11-28 — `_agent/` keeps receipts and cited proof, not builds (#326).** Clones now decides by
+  location, worktree closeout requires a clean `store_check.py check --under` of your own folder, and
+  scripts here refuse scratch in a store. The check names build, install and clone trees, archives,
+  databases and big files. On Claude Code and trusted Codex, Stop reports new shared inventory
+  without assigning ownership; all clients use the explicit folder check. Why: about 11 GB built
+  up unreported, and review found false attribution in both automatic approaches. Brandon approved
+  inventory and folder closeout on 2026-11-29, along with the top-level Gateway 13 trace exception.
+  [Decision](https://github.com/brandonperfetti/agent-working-agreements/issues/326#issuecomment-7263262488).
+
 - **2026-11-28 — Focused checks before a push, hosted green before merge (#327).** A5 and B0
   item 2 run focused local checks before a push; `review-findings.md` makes the required hosted
   checks the gate before merge, bound to the tree, run and base they tested, with skipped steps

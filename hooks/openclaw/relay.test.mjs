@@ -1,13 +1,18 @@
 // Tests for the OpenClaw relay: node --test hooks/openclaw/relay.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const LOG_FILE = join(mkdtempSync(join(tmpdir(), "awa-guard-log-")), "log.jsonl");
+// Scratch never goes in an `_agent/` store (#326).
+const SCRATCH_PARENT = realpathSync.native(tmpdir());
+const storeCheck = fileURLToPath(new URL("../claude-code/store_check.py", import.meta.url));
+const scratchCheck = spawnSync("/usr/bin/python3", ["-I", storeCheck, "scratch", "--", SCRATCH_PARENT], { encoding: "utf8" });
+assert.equal(scratchCheck.status, 0, scratchCheck.stderr || String(scratchCheck.error));
+const LOG_FILE = join(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-log-")), "log.jsonl");
 process.env.AWA_GUARD_GIT_LOG = LOG_FILE;
 writeFileSync(LOG_FILE, "", { mode: 0o600 });
 const { commandOf, decide, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
@@ -16,11 +21,41 @@ const { default: plugin, record } = await import("./awa-guard-git.mjs");
 const PASS = (route) => ({ block: false, reasonCode: "allowed", route });
 
 const GUARD = join(dirname(fileURLToPath(import.meta.url)), "..", "claude-code", "guard_git.py");
-const NO_REPO = mkdtempSync(join(tmpdir(), "awa-guard-norepo-"));
+const NO_REPO = mkdtempSync(join(SCRATCH_PARENT, "awa-guard-norepo-"));
 const real = (command, cwd) => runGuard(command, cwd, { guard: GUARD, noRepoDir: NO_REPO });
 const DENY = (reason) => ({
   code: 0,
   stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }),
+});
+
+test("relay scratch uses the checked directory for all allocations", (t) => {
+  const fixture = mkdtempSync(join(SCRATCH_PARENT, "awa-relay-scratch-"));
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  const store = join(fixture, "_agent");
+  mkdirSync(join(store, "evidence", "in"), { recursive: true });
+  mkdirSync(join(fixture, "evidence", "in"), { recursive: true });
+  mkdirSync(join(fixture, "outside"));
+  for (const name of ["-h", "--help"]) mkdirSync(join(store, name));
+  symlinkSync("../outside", join(store, "out"));
+  symlinkSync("loop", join(store, "loop"));
+  symlinkSync("../missing", join(store, "dangling"));
+
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const run = (TMPDIR) => spawnSync(process.execPath, [
+    "--test", "--test-name-pattern=^commandOf reads a string", fileURLToPath(import.meta.url),
+  ], { cwd: store, env: { ...env, TMPDIR }, encoding: "utf8", timeout: 10_000 });
+
+  const linked = run("out/../evidence/in");
+  assert.equal(linked.status, 0, linked.stderr || linked.stdout || String(linked.error));
+  assert.deepEqual(readdirSync(join(store, "evidence", "in")), []);
+  assert.equal(readdirSync(join(fixture, "evidence", "in")).length, 2);
+  for (const path of ["loop/../evidence/in", "dangling/../evidence/in", "-h", "--help"]) {
+    const result = run(path);
+    assert.equal(result.status, 1, result.stderr || result.stdout || String(result.error));
+    assert.deepEqual(readdirSync(join(store, "evidence", "in")), []);
+  }
+  for (const name of ["-h", "--help"]) assert.deepEqual(readdirSync(join(store, name)), []);
 });
 
 test("commandOf reads a string, an argv and a shell's -c script", () => {
@@ -292,7 +327,7 @@ test("the real guard: a read passes, a force-push and the canary block", async (
 
 test("with no directory the guard runs outside any repository, never in the Gateway's", async () => {
   // A stub guard that reports where it was run: the payload's cwd, its own, and git's ceiling.
-  const stub = join(mkdtempSync(join(tmpdir(), "awa-guard-stub-")), "where.py");
+  const stub = join(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-stub-")), "where.py");
   writeFileSync(stub, [
     "import json, os, sys",
     "p = json.load(sys.stdin)",
@@ -315,7 +350,7 @@ test("with no directory the guard runs outside any repository, never in the Gate
 });
 
 test("a missing guard, a failing interpreter and a slow guard all block", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "awa-guard-"));
+  const dir = mkdtempSync(join(SCRATCH_PARENT, "awa-guard-"));
   // Each case runs in a directory that exists, so it blocks for its own reason, not a missing cwd.
   const absent = verdict(await runGuard("git status", undefined, { guard: join(dir, "absent.py"), noRepoDir: NO_REPO }));
   assert.equal(absent.block, true);
@@ -347,7 +382,7 @@ test("the plugin registers one before_tool_call handler that maps a block", asyn
 });
 
 test("install copies the three files and check sees a changed byte", () => {
-  const target = join(mkdtempSync(join(tmpdir(), "awa-guard-install-")), "awa-guard");
+  const target = join(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-install-")), "awa-guard");
   const digests = install(target);
   assert.deepEqual(Object.keys(digests).sort(), Object.keys(SOURCES).sort());
   assert.deepEqual(checkFiles(target), []);
@@ -425,13 +460,13 @@ function stubCli(dir, name, { fail = false, config = "[]" } = {}) {
 }
 // HOME is an empty directory, so the default ~/.openclaw/bin/openclaw does not exist here.
 function runInstaller(args, env = {}) {
-  const home = mkdtempSync(join(tmpdir(), "awa-guard-home-"));
+  const home = mkdtempSync(join(SCRATCH_PARENT, "awa-guard-home-"));
   const { OPENCLAW_BIN: _, ...base } = process.env;
   return spawnSync(process.execPath, [INSTALL, ...args], { encoding: "utf8", env: { ...base, HOME: home, ...env } });
 }
 
 test("--check and --print-patch run the CLI the operator names, not the default", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "awa-guard-bin-")));
+  const dir = realpathSync(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-bin-")));
   const target = join(dir, "awa-guard");
   install(target);
   const flagged = stubCli(dir, "flag-openclaw");
@@ -451,7 +486,7 @@ test("--check and --print-patch run the CLI the operator names, not the default"
 });
 
 test("a failed inspection names the CLI that ran and its version", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "awa-guard-bin-")));
+  const dir = realpathSync(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-bin-")));
   const target = join(dir, "awa-guard");
   install(target);
   const broken = stubCli(dir, "openclaw", { fail: true });
@@ -587,7 +622,7 @@ test("metadata logging preserves allow, block and delegated route decisions", as
 });
 
 test("unavailable log parents leave enforcement intact without creating a fallback log", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "awa-guard-log-failure-"));
+  const dir = mkdtempSync(join(SCRATCH_PARENT, "awa-guard-log-failure-"));
   const notDirectory = join(dir, "not-a-directory");
   writeFileSync(notDirectory, "fixture\n");
   const priorLog = readFileSync(LOG_FILE, "utf8");
