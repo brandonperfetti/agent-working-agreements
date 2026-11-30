@@ -27,7 +27,7 @@ It exits 1 and lists, one line each as `<kind>: <path>`, every finding under the
 With no --store it uses the agent root found by walking upward from the working directory.
 
     store_check.py check --under PATH     # closeout: only what lies at or under this folder
-    store_check.py scratch PATH           # exit 3 when PATH would be inside a store; scripts call it
+    store_check.py scratch -- PATH           # exit 3 when PATH would be inside a store; scripts call it
 
 Use relative or ordinary absolute paths for scoped closeout and scratch. Special filesystem
 aliases such as macOS file-ID paths (/.vol) are outside their coverage. Scratch treats a
@@ -412,8 +412,8 @@ def scoped_inventory(store, folder, sound, unreadable):
 def store_location(path):
     """Return the outer store and path with its on-disk store spelling, or no store.
 
-    Scratch can have a missing tail. Verify its nearest existing ancestor so permission
-    errors and unresolved links cannot silently look like a path outside the store.
+    Scratch can have a missing tail. Verify its nearest existing ancestor. Allocators
+    must use the same path they check, without lexically normalizing symlink traversals.
     """
     real = os.path.realpath(path)
     existing = real

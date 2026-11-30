@@ -703,7 +703,29 @@ class StoreCheckTest(unittest.TestCase):
         self.assertNotIn("cleanup-attempted", result.stderr)
         self.assertEqual(os.listdir(self.cwd), ["preserve"])
 
-    def test_scratch_inside_a_store_is_refused_however_it_is_spelled(self):
+        startup = os.path.join(self.root, "bash-env")
+        with open(startup, "w") as handle:
+            handle.write("readonly PWD\n")
+        result = subprocess.run(["bash", harness], cwd=self.store, capture_output=True, text=True,
+                                env=dict(env, TMPDIR=newline_parent, BASH_ENV=startup), timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(expected + "\n", result.stderr)
+        self.assertNotIn("cleanup-attempted", result.stderr)
+
+        for name in ("-h", "--help"):
+            with self.subTest(name=name):
+                os.mkdir(self.path(name))
+                result = subprocess.run(["bash", harness], cwd=self.store, capture_output=True,
+                                        text=True, env=dict(env, TMPDIR=name), timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("inside the store", result.stderr)
+                self.assertNotIn("openclaw-runbook-test.", result.stderr)
+                self.assertNotIn("cleanup-attempted", result.stderr)
+                cli = subprocess.run([sys.executable, "-I", SCRIPT, "scratch", "--", name],
+                                     cwd=self.store, capture_output=True, text=True)
+                self.assertEqual(cli.returncode, 3, cli.stderr)
+
+    def test_scratch_inside_a_store_is_refused_through_relative_paths_and_symlinks(self):
         os.symlink(self.path("evidence"), os.path.join(self.root, "link"))
         for path in (self.store, self.path("evidence", "new", "x"), os.path.join(self.root, "link", "x"),
                      os.path.join(self.cwd, "..", "..", "_agent", "x")):

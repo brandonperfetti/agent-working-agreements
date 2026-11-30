@@ -11,10 +11,10 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNBOOK="$ROOT/scripts/openclaw/runbook.sh"
 # Scratch never goes in an `_agent/` store (#326).
-/usr/bin/python3 -I "$ROOT/hooks/claude-code/store_check.py" scratch "${TMPDIR:-/tmp}" || exit 1
 # A sentinel preserves a trailing newline in the directory name during command substitution.
-scratch_parent=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" && printf '%s.' "$PWD") || exit 1
-scratch_parent=${scratch_parent%.}
+scratch_parent=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" && builtin pwd -P && printf '.') || exit 1
+scratch_parent=${scratch_parent%$'\n.'}
+/usr/bin/python3 -I "$ROOT/hooks/claude-code/store_check.py" scratch -- "$scratch_parent" || exit 1
 fixture=$(mktemp -d "$scratch_parent/openclaw-runbook-test.XXXXXX") || {
   echo "runbook test: cannot create a scratch directory" >&2
   exit 1
