@@ -217,7 +217,10 @@ class InstallTest(unittest.TestCase):
         home = os.path.expanduser("~")
         for spelling in (home, "~", "$HOME", "${HOME}"):
             with self.subTest(spelling=spelling):
-                existing = {"type": "command", "command": f"/usr/bin/python3 -I {spelling}/.claude/hooks/store_check.py"}
+                operand = f"{spelling}/.claude/hooks/store_check.py"
+                if spelling == home:
+                    operand = shlex.quote(operand)
+                existing = {"type": "command", "command": f"/usr/bin/python3 -I {operand}"}
                 merged = install.merge_hooks({"hooks": {"Stop": [{"hooks": [existing]}]}})
                 self.assertEqual(len(commands(merged, "Stop")), 2)
                 self.assertNotIn(existing["command"], commands(merged, "Stop"))

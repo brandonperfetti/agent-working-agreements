@@ -51,7 +51,7 @@ in the existing handoff or task receipt. Native session cwd must agree with that
    not classify them): written proof goes beside its report, builds are cited. Your own `_agent/`
    folder passes the explicit closeout check (#326). From the AWA checkout, run
    `/usr/bin/python3 hooks/claude-code/store_check.py check --under <folder>`. This checks
-   the folder's findings; the aggregate cap is measured by the whole-store check.
+   the folder's findings; the whole-store check applies the size cap to each top-level tree.
    Use a relative or ordinary absolute folder path. Special filesystem aliases such as macOS
    file-ID paths are outside the check’s coverage.
    Keep existing client checks, including OpenClaw's empty

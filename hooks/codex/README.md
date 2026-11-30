@@ -15,7 +15,7 @@ read. A denial's reason begins `awa-guard-codex:`.
 
 ## The store check
 
-[`../claude-code/store_check.py`](../claude-code/README.md) runs at `SessionStart` and `Stop`.
+[`store_check.py`](../claude-code/store_check.py) runs at `SessionStart` and `Stop`.
 It reports new shared inventory without assigning ownership or sending the session back. New
 hooks require trust. Run the explicit folder check from the AWA checkout at closeout as described
 in [worktree lifecycle](../../procedures/worktree-lifecycle.md#closeout).

@@ -4,8 +4,8 @@
 Copies guard.py, ../claude-code/guard_git.py and ../claude-code/store_check.py into
 ~/.codex/hooks/awa-guard/ and adds to ~/.codex/hooks.json each entry of ENTRIES (the guard under
 PreToolUse, matcher Bash; the store check at SessionStart and Stop) when no entry with exactly that command
-is there under its event and matcher. It never removes or rewrites an entry, its own older ones included: --check reports
-an entry that differs, and it is edited by hand. It reads hooks.json again just before it replaces
+is there under its event and matcher. It never removes or rewrites entries. For the current command,
+--check reports duplicates and settings that differ. Remove obsolete commands by hand. It reads hooks.json again just before it replaces
 it, and stops when the file has changed since the first read; a write that lands after that
 read and before the rename is not seen. It never edits config.toml and
 cannot trust a hook: Codex skips each one until its user trusts it in the CLI's /hooks screen, and

@@ -174,13 +174,13 @@ class StoreCheckTest(unittest.TestCase):
         self.assertEqual(store_check.scan(self.store), [])
 
     def test_a_dated_backup_of_an_archive_or_database_is_one_too(self):
-        for name in ("state.sqlite.bak-pre-doctor-fix-20261027T181103", "app.db.bak.1", "a.tar.gz.bak-2"):
+        for name in ("state.sqlite.bak-pre-doctor-fix-20261027T181103", "app.db.bak.1", "a.tar.gz.bak-2", "dataset.bak-2024.zip.bak-2025"):
             with self.subTest(name):
                 path = self.sized("evidence", name, size=10 * 2**20 + 1)
                 self.assertIn(("archive", path, 10 * 2**20 + 1), store_check.scan(self.store))
         self.sized("evidence", "notes.bakery", size=11 * 2**20)
         self.sized("evidence", "a.zip.bakery", size=11 * 2**20)
-        self.assertEqual(len(self.paths()), 3)
+        self.assertEqual(len(self.paths()), 4)
 
     def test_an_app_is_an_app_whatever_its_folder_is_called(self):
         self.make("evidence", "node_modules-viewer.app", "Contents", "x")
@@ -629,7 +629,7 @@ class StoreCheckTest(unittest.TestCase):
                 result = self.run_cli("check", "--under", folder, option, value)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("--under cannot be used", result.stderr)
-        self.assertIn("aggregate cap not checked", self.run_cli("check", "--under", folder).stdout)
+        self.assertIn("per-tree size cap not checked", self.run_cli("check", "--under", folder).stdout)
 
     def test_closeout_of_no_store_folder_is_a_usage_error(self):
         for path in (self.cwd, self.path("evidence", "absent"), ""):

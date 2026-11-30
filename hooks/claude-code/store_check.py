@@ -78,7 +78,9 @@ FILE_MIB = 50  # any file over this many MiB (Brandon, 2026-11-28, #326)
 ARCHIVE_MIB = 10  # an archive or database over this many MiB
 ARCHIVES = tuple(base + form for base in (".tar.gz", ".tgz", ".zip", ".dmg", ".jar", ".sqlite", ".db")
                  for form in ("", ".bak", "-wal", "-shm"))
-DATED_BACKUP = re.compile(r"\.bak[-.][^/]*$")  # `x.sqlite.bak-pre-fix-20261027` reads as `x.sqlite.bak`
+DATED_BACKUP = re.compile(
+    "(?:" + "|".join(re.escape(suffix) for suffix in ARCHIVES if suffix.endswith(".bak")) + r")[-.][^/]*$"
+)
 EXEMPTIBLE = ("node_modules",) + TREES + ("archive", "large file")
 FIELDS = ("path", "kind", "reason", "receipt")
 EXCEPTIONS = (
@@ -129,7 +131,7 @@ def tree_kind(name):
 def file_kind(name, size):
     """The kind of a file that is a finding by its name and length, or None."""
     name = name.lower()
-    if name.endswith(ARCHIVES) or DATED_BACKUP.sub(".bak", name).endswith(ARCHIVES):
+    if name.endswith(ARCHIVES) or DATED_BACKUP.search(name):
         return "archive" if size > ARCHIVE_MIB * 2**20 else None
     return "large file" if size > FILE_MIB * 2**20 else None
 
@@ -324,7 +326,7 @@ def cli(argv):
     run.add_argument("--store", help="the _agent/ directory (default: found above the working directory)")
     run.add_argument("--cap-gb", type=float, help="size cap per top-level tree, in GB (default: 5)")
     run.add_argument("--budget", type=float, help="seconds allowed for the size walk (default: 120)")
-    run.add_argument("--under", action="append", help="report scoped findings without measuring the aggregate store cap")
+    run.add_argument("--under", action="append", help="report scoped findings without measuring the per-tree size cap")
     scratch = sub.add_parser("scratch", help="exit 3 when a scratch path would be inside a store")
     scratch.add_argument("path")
     args = parser.parse_args(argv)
@@ -379,7 +381,7 @@ def cli_under(path):
         unreadable.append(error)
     lines += [describe(finding) for finding in found if not exempt(store, finding, sound)]
     lines += ["unmeasured: {}".format(error) for error in unreadable]
-    print("\n".join(lines) or "store_check: no scoped findings (aggregate cap not checked) under " + real)
+    print("\n".join(lines) or "store_check: no scoped findings (per-tree size cap not checked) under " + real)
     return 1 if lines else 0
 
 
