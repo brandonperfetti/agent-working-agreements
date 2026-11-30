@@ -498,6 +498,23 @@ class LookAgainTest(unittest.TestCase):
                     look_again.save_state(os.path.join(path, "hook-state", "s1.json"), {"blocks": 1})
         self.assertEqual(os.listdir(store), [])
 
+    def test_state_writer_stays_independent_of_the_store_checker(self):
+        isolated = os.path.join(self.root, "installed-hooks")
+        os.mkdir(isolated)
+        script = os.path.join(isolated, "look_again.py")
+        shutil.copy2(look_again.__file__, script)
+        state = os.path.join(self.root, "independent", "s1.json")
+        run = "import runpy; runpy.run_path({!r})['save_state']({!r}, {{'blocks': 1}})".format(script, state)
+        result = subprocess.run([sys.executable, "-I", "-c", run], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(look_again.load_state(state), {"blocks": 1})
+
+    def test_state_writer_refuses_to_create_a_new_store(self):
+        store = os.path.join(self.root, "_agent")
+        with self.assertRaisesRegex(OSError, "belongs outside the _agent store"):
+            look_again.save_state(os.path.join(store, "hook-state", "s1.json"), {"blocks": 1})
+        self.assertFalse(os.path.exists(store))
+
     def test_a_failed_state_write_keeps_the_previous_state(self):
         path = os.path.join(look_again.STATE_DIR, "s1.json")
         look_again.save_state(path, {"blocks": 2})

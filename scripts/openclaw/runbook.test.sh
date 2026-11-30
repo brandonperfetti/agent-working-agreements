@@ -11,8 +11,20 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNBOOK="$ROOT/scripts/openclaw/runbook.sh"
 # Scratch never goes in an `_agent/` store (#326).
-/usr/bin/python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/hooks/claude-code/store_check.py" scratch "${TMPDIR:-/tmp}" || exit 1
-fixture="$(cd "$(mktemp -d)" && pwd -P)"
+/usr/bin/python3 -I "$ROOT/hooks/claude-code/store_check.py" scratch "${TMPDIR:-/tmp}" || exit 1
+scratch_parent=$(CDPATH= cd -- "${TMPDIR:-/tmp}" && pwd -P) || exit 1
+fixture=$(mktemp -d "$scratch_parent/openclaw-runbook-test.XXXXXX") || {
+  echo "runbook test: cannot create a scratch directory" >&2
+  exit 1
+}
+case "$fixture" in
+  "$scratch_parent"/openclaw-runbook-test.??????) ;;
+  *) echo "runbook test: mktemp returned an invalid fixture path" >&2; exit 1 ;;
+esac
+[ -d "$fixture" ] && [ ! -L "$fixture" ] || {
+  echo "runbook test: fixture is not a scratch directory" >&2
+  exit 1
+}
 cleanup_fixture() { rm -rf -- "$fixture"; }
 trap cleanup_fixture EXIT
 
@@ -552,7 +564,7 @@ holds "cleanup: a usage error touches nothing" test -d "$base/wt-x" -a ! -e "$ST
 
 cleanup_args
 mkdir -p "$fixture/store/_agent/evidence"
-TMPDIR="$fixture/store/_agent/evidence" expect 3 'scratch would go in an _agent/ store' \
+TMPDIR="$fixture/store/_agent/evidence" expect 3 'scratch path was inside an _agent/ store' \
   "cleanup: scratch inside an _agent/ store stops" -- "${args[@]}"
 holds "cleanup: refused scratch wrote nothing and removed nothing" \
   test -d "$base/wt-x" -a -z "$(ls -A "$fixture/store/_agent/evidence")"
