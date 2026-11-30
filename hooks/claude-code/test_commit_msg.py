@@ -88,6 +88,13 @@ PHRASE_EMPHASIS_CASES = (
 )
 
 
+def setUpModule():
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import store_check  # scratch never goes in a store (#326)
+    store_check.refuse_store_scratch()
+
+
 class AttributionCheckTest(unittest.TestCase):
     """The check itself, in both hooks that carry it: the commit-msg hook and the push-time guard."""
 

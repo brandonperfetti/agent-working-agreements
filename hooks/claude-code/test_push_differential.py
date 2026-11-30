@@ -385,6 +385,13 @@ def harm(root, env, before, after, held=frozenset()):
     return done
 
 
+def setUpModule():
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import store_check  # scratch never goes in a store (#326)
+    store_check.refuse_store_scratch()
+
+
 class PushDifferentialTest(unittest.TestCase):
     rows = ROWS
     released = {}  # the released guard's verdict for each call, as outcome() last saw it

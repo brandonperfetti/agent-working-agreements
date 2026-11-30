@@ -57,6 +57,13 @@ STUBS = {
 }
 
 
+def setUpModule():
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import store_check  # scratch never goes in a store (#326)
+    store_check.refuse_store_scratch()
+
+
 class Folder:
     """A temporary case folder and stub guards."""
 
@@ -167,7 +174,7 @@ class BrokenCheckoutGuardTest(unittest.TestCase):
         f = Folder(self)
         folder = os.path.join(f.root, "copy")
         os.makedirs(folder)
-        for name in ("sealed_cases.py", "test_push_differential.py"):
+        for name in ("sealed_cases.py", "test_push_differential.py", "store_check.py"):
             shutil.copy(os.path.join(sealed_cases.HERE, name), folder)
         with open(os.path.join(folder, "guard_git.py"), "w") as handle:
             handle.write(source)

@@ -1,14 +1,15 @@
 #!/usr/bin/python3
-"""Install the Codex guard hook: guard.py and guard_git.py, and one entry in hooks.json.
+"""Install the Codex hooks: the guard (guard.py and guard_git.py) and the report-only store check.
 
-Copies guard.py and ../claude-code/guard_git.py into ~/.codex/hooks/awa-guard/ and adds one
-PreToolUse hook, matcher Bash, to ~/.codex/hooks.json when no entry with exactly that command
-is there. It never removes or rewrites an entry, its own older ones included: --check reports
-an entry that differs, and it is edited by hand. It reads hooks.json again just before it replaces
+Copies guard.py, ../claude-code/guard_git.py and ../claude-code/store_check.py into
+~/.codex/hooks/awa-guard/ and adds to ~/.codex/hooks.json each entry of ENTRIES (the guard under
+PreToolUse, matcher Bash; the store check at SessionStart and Stop) when no entry with exactly that command
+is there under its event and matcher. It never removes or rewrites entries. For the current command,
+--check reports duplicates and settings that differ. Remove obsolete commands by hand. It reads hooks.json again just before it replaces
 it, and stops when the file has changed since the first read; a write that lands after that
 read and before the rename is not seen. It never edits config.toml and
-cannot trust the hook: Codex skips a hook until its user trusts it in the CLI's /hooks screen, and
-the proof it is live is the canary.
+cannot trust a hook: Codex skips each one until its user trusts it in the CLI's /hooks screen, and
+the proof the guard is live is the canary.
 
     /usr/bin/python3 install.py            # install or update
     /usr/bin/python3 install.py --dry-run  # say what would change, write nothing
@@ -29,19 +30,29 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCES = {
     "guard.py": os.path.join(HERE, "guard.py"),
     "guard_git.py": os.path.join(os.path.dirname(HERE), "claude-code", "guard_git.py"),
+    "store_check.py": os.path.join(os.path.dirname(HERE), "claude-code", "store_check.py"),
 }
 FOLDER = os.path.join("hooks", "awa-guard")
 EVENT, MATCHER, SCRIPT = "PreToolUse", "Bash", "guard.py"
 HOOK_TIMEOUT = 30  # seconds; guard.py gives the guard 10 and must answer before Codex stops it
+# event, matcher (None: every tool, in a group with no matcher key), script, seconds. The guard is
+# first and each entry is only ever appended, so an entry already trusted keeps its place and text.
+ENTRIES = [
+    (EVENT, MATCHER, SCRIPT, HOOK_TIMEOUT),
+    ("SessionStart", None, "store_check.py", 30),
+    ("Stop", None, "store_check.py", 30),
+]
 
 
-def hook_entry(codex_dir=None):
-    """The hooks.json entry; codex_dir is given only for a Codex home other than ~/.codex."""
+def hook_entry(codex_dir=None, script=SCRIPT, timeout=HOOK_TIMEOUT):
+    """One hooks.json entry; codex_dir is given only for a Codex home other than ~/.codex."""
     if codex_dir is None:
-        command = '/usr/bin/python3 -I "$HOME/.codex/{}/{}"'.format(FOLDER, SCRIPT)
+        command = '/usr/bin/python3 -I "$HOME/.codex/{}/{}"'.format(FOLDER, script)
     else:
-        command = "/usr/bin/python3 -I {}".format(shlex.quote(os.path.join(os.path.abspath(codex_dir), FOLDER, SCRIPT)))
-    return {"type": "command", "command": command, "timeout": HOOK_TIMEOUT}
+        command = "/usr/bin/python3 -I {}".format(shlex.quote(os.path.join(os.path.abspath(codex_dir), FOLDER, script)))
+    if script != SCRIPT:  # a missing script exits 2, which is a denial: what only reports never denies
+        command += " || true"
+    return {"type": "command", "command": command, "timeout": timeout}
 
 
 def well_formed(config):
@@ -57,29 +68,30 @@ def well_formed(config):
     return True
 
 
-def registered(config, entry):
-    """The guard's entries already under PreToolUse, matcher Bash: those whose command is exactly
+def registered(config, entry, event=EVENT, matcher=MATCHER):
+    """The entries already under this event and matcher whose command is exactly
     the string this installer writes. Nothing is parsed, so no other command is ever taken for it."""
     return [hook
-            for group in config.get("hooks", {}).get(EVENT, []) if group.get("matcher") == MATCHER
+            for group in config.get("hooks", {}).get(event, []) if group.get("matcher") == matcher
             for hook in group.get("hooks", [])
             if isinstance(hook, dict) and hook.get("command") == entry["command"]]
 
 
 def merge_hook(config, codex_dir=None):
-    """Return hooks.json's content with the guard's entry added, or `config` itself when an entry
-    with exactly that command is already there. Add-only: no entry is ever removed or rewritten."""
-    entry = hook_entry(codex_dir)
-    if registered(config, entry):
-        return config
+    """Return hooks.json's content with each entry of ENTRIES added, or `config` itself when every
+    one is already there. Add-only: no entry is ever removed, moved or rewritten."""
     merged = copy.deepcopy(config)
-    groups = merged.setdefault("hooks", {}).setdefault(EVENT, [])
-    group = next((g for g in groups if g.get("matcher") == MATCHER), None)
-    if group is None:
-        groups.append({"matcher": MATCHER, "hooks": [entry]})
-    else:
-        group.setdefault("hooks", []).append(entry)
-    return merged
+    for event, matcher, script, timeout in ENTRIES:
+        entry = hook_entry(codex_dir, script, timeout)
+        if registered(merged, entry, event, matcher):
+            continue
+        groups = merged.setdefault("hooks", {}).setdefault(event, [])
+        group = next((g for g in groups if g.get("matcher") == matcher), None)
+        if group is None:
+            groups.append({"hooks": [entry]} if matcher is None else {"matcher": matcher, "hooks": [entry]})
+        else:
+            group.setdefault("hooks", []).append(entry)
+    return config if merged == config else merged
 
 
 def read_bytes(path):
@@ -143,16 +155,19 @@ def main(argv=None):
     merged = merge_hook(config, home)
     # An entry with our command but other settings (a timeout from another version, a second
     # copy) is reported and left for its owner: this installer adds, and changes nothing.
-    found = registered(config, hook_entry(home))
-    altered = bool(found) and found != [hook_entry(home)]
+    altered = []
+    for event, matcher, script, timeout in ENTRIES:
+        wanted = hook_entry(home, script, timeout)
+        if registered(config, wanted, event, matcher) not in ([], [wanted]):
+            altered.append((event, script, wanted))
 
     for source, target in copies:
         print("{} {} -> {}".format("differs:" if args.check else "copy", source, target))
     if merged != config:
         print("{} hooks block of {}".format("differs:" if args.check else "update", hooks_path))
-    if altered:
-        print("differs: the guard's entry in {} is not the one this version writes; edit it by hand to {}".format(
-            hooks_path, json.dumps(hook_entry(home))))
+    for event, script, wanted in altered:
+        print("differs: the {} entry for {} in {} is not the one this version writes; edit it by hand to {}".format(
+            event, script, hooks_path, json.dumps(wanted)))
     changed = bool(copies) or merged != config
     if args.check:
         return 1 if changed or altered else 0
@@ -177,7 +192,8 @@ def main(argv=None):
                          lambda: os.path.realpath(hooks_path) == real_path and read_bytes(real_path) == read)
         except RuntimeError:
             sys.exit("{} changed while installing; nothing written to it. Run the installer again.".format(hooks_path))
-    print("Installed. Codex skips the hook until you trust it: run /hooks in the Codex CLI, then")
+    print("Installed. Codex skips each hook until you trust it: run /hooks in the Codex CLI, trust the")
+    print("guard and the store check's two entries, then")
     print("check that `gh pr merge --help` is refused with `awa-guard-codex:` in a new session.")
     return 0
 

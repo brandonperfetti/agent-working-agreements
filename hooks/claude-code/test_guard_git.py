@@ -241,6 +241,13 @@ def assert_refused(case, mark, command, directory):
 unittest.TestCase.assertRefused = assert_refused
 
 
+def setUpModule():
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import store_check  # scratch never goes in a store (#326)
+    store_check.refuse_store_scratch()
+
+
 class InvariantTest(unittest.TestCase):
     """The guard is the released guard plus refusals: it never admits what the released one refuses."""
 

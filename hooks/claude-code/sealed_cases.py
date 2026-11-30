@@ -204,6 +204,16 @@ def run_cases(folder, guard, out=sys.stdout):
                 pass
         except OSError as error:
             raise NotRun("the guard at {} cannot be read: {}".format(guard, error.strerror or error))
+        try:
+            import store_check  # here, not at the top: a run that makes no scratch needs none of it
+        except ImportError as error:
+            raise NotRun("the scratch check cannot be read: {}".format(error))
+        try:
+            store = store_check.store_of(tempfile.gettempdir())
+        except OSError as error:
+            raise NotRun("cannot verify the scratch path: {}".format(error))
+        if store:
+            raise NotRun("temporary files would go in the store {}; set TMPDIR outside it".format(store))
         with tempfile.TemporaryDirectory() as tmp:
             base = os.path.realpath(tmp)
             fixtures = load_fixtures()
