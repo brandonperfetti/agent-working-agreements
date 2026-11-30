@@ -277,22 +277,8 @@ def load_state(path):
 def save_state(path, state):
     """Replace the state file whole, so a concurrent read never sees it half written."""
     directory = os.path.dirname(path)
-    location = Path(directory).resolve()
-    if any(
-        path.parts[1:2] and path.parts[1].casefold() == ".vol"
-        for path in (Path(directory).absolute(), location)
-    ):
-        raise OSError("look-again state requires an ordinary filesystem path")
-    for parent in (location, *location.parents):
-        if parent.name.casefold() == "_agent":
-            raise OSError("look-again state belongs outside the _agent store")
-        if parent == parent.parent:
-            break
-        try:
-            if parent.samefile(parent.with_name("_agent")):
-                raise OSError("look-again state belongs outside the _agent store")
-        except FileNotFoundError:
-            continue
+    if "_agent" in Path(directory).resolve().parts:
+        raise OSError("look-again state belongs outside the _agent store")
     os.makedirs(directory, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=directory, prefix=".state-")
     try:

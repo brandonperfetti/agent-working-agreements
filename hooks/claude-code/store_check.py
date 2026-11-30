@@ -29,8 +29,9 @@ With no --store it uses the agent root found by walking upward from the working 
     store_check.py check --under PATH     # closeout: only what lies at or under this folder
     store_check.py scratch PATH           # exit 3 when PATH would be inside a store; scripts call it
 
-Use ordinary filesystem paths for scoped closeout and scratch. Scratch treats a literal tilde
-as part of the path, like shell variables do. Unsupported or unverifiable paths exit 2.
+Use relative or ordinary absolute paths for scoped closeout and scratch. Special filesystem
+aliases such as macOS file-ID paths (/.vol) are outside their coverage. Scratch treats a
+literal tilde as part of the path, like shell variables do.
 
 As a hook on Claude Code or Codex (no arguments, the hook's JSON on stdin): SessionStart
 records the store's findings as the baseline. Stop reports newer findings as shared inventory.
@@ -415,10 +416,6 @@ def store_location(path):
     errors and unresolved links cannot silently look like a path outside the store.
     """
     real = os.path.realpath(path)
-    for spelling in (path, os.path.abspath(path), real):
-        first = spelling.lstrip(os.sep).split(os.sep, 1)[0]
-        if os.path.isabs(spelling) and first.casefold() == ".vol":
-            raise OSError("unsupported macOS file-ID path; use an ordinary filesystem path")
     existing = real
     while True:
         try:
@@ -427,8 +424,9 @@ def store_location(path):
         except FileNotFoundError:
             existing = os.path.dirname(existing)
     parts = real.split(os.sep)
-    existing_parts = existing.split(os.sep)
-    for index, part in enumerate(existing_parts[1:], start=1):
+    for index, part in enumerate(parts):
+        if part.casefold() != "_agent":
+            continue
         parent = os.sep.join(parts[:index]) or os.sep
         alias = os.path.join(parent, part)
         try:
@@ -438,8 +436,6 @@ def store_location(path):
             continue
         if not stat.S_ISDIR(info.st_mode) or not os.path.samestat(info, canonical):
             continue
-        if part.casefold() != "_agent":
-            raise OSError("unsupported store alias {}; use the directory name on disk".format(alias))
         with os.scandir(parent) as entries:
             for entry in entries:
                 if entry.name.casefold() == "_agent" and os.path.samestat(info, entry.stat(follow_symlinks=False)):

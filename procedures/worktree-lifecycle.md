@@ -52,7 +52,8 @@ in the existing handoff or task receipt. Native session cwd must agree with that
    folder passes the explicit closeout check (#326). From the AWA checkout, run
    `/usr/bin/python3 hooks/claude-code/store_check.py check --under <folder>`. This checks
    the folder's findings; the aggregate cap is measured by the whole-store check.
-   Use a relative or ordinary absolute folder path. Unsupported aliases return an error.
+   Use a relative or ordinary absolute folder path. Special filesystem aliases such as macOS
+   file-ID paths are outside the check’s coverage.
    Keep existing client checks, including OpenClaw's empty
    ignored-inclusive status requirement, until their prerequisites are satisfied.
 4. Use the owning manager's recoverable archive/lossless removal, or non-forced Git removal for

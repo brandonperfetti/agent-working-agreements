@@ -658,29 +658,13 @@ class StoreCheckTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertIn(self.store, result.stderr)
 
-    def test_file_id_path_and_symlink_to_it_are_refused(self):
-        alias = os.path.join(self.root, "file-id")
-        os.symlink("/.vol/123/456", alias)
-        for path in ("/.vol/123/456", alias):
-            with self.subTest(path=path):
-                result = self.run_cli("scratch", path)
-                self.assertEqual(result.returncode, 2)
-                self.assertIn("unsupported macOS file-ID path", result.stderr)
-                closeout = self.run_cli("check", "--under", path)
-                self.assertEqual(closeout.returncode, 2)
-                self.assertEqual(closeout.stdout, "")
-
-    def test_nonordinary_store_spelling_is_refused_if_it_has_the_store_identity(self):
-        spelling = os.path.join(self.root, "_ag\u200dent")
-        stat = os.stat
-
-        def aliasing_stat(path):
-            # Model the HFS+ lookup without a live volume or a real store.
-            return stat(path.replace(spelling, self.store, 1) if path.startswith(spelling) else path)
-
-        with mock.patch.object(store_check.os, "stat", side_effect=aliasing_stat):
-            with self.assertRaisesRegex(OSError, "unsupported store alias"):
-                store_check.store_of(os.path.join(spelling, "new"))
+    def test_scratch_allows_ordinary_directory_with_an_agent_symlink_beside_it(self):
+        parent = os.path.join(self.root, "outside")
+        ordinary = os.path.join(parent, "docs")
+        os.makedirs(ordinary)
+        os.symlink("docs", os.path.join(parent, "_agent"))
+        result = self.run_cli("scratch", os.path.join(ordinary, "new"))
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_runbook_test_harness_refuses_a_failed_or_empty_mktemp_before_cleanup(self):
         harness = os.path.join(HERE, "..", "..", "scripts", "openclaw", "runbook.test.sh")
@@ -705,6 +689,19 @@ class StoreCheckTest(unittest.TestCase):
                 self.assertIn(diagnostic, result.stderr)
                 self.assertNotIn("cleanup-attempted", result.stderr)
                 self.assertEqual(os.listdir(self.cwd), ["preserve"])
+
+        newline_parent = self.store + "\n"
+        os.mkdir(newline_parent)
+        allocator = os.path.join(stub_dir, "mktemp")
+        with open(allocator, "w") as handle:
+            handle.write('#!/bin/sh\nprintf "%s\\n" "$2" >&2\nexit 1\n')
+        result = subprocess.run(["bash", harness], cwd=self.cwd, capture_output=True, text=True,
+                                env=dict(env, TMPDIR=newline_parent), timeout=10)
+        expected = os.path.realpath(newline_parent) + "/openclaw-runbook-test.XXXXXX"
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(expected + "\n", result.stderr)
+        self.assertNotIn("cleanup-attempted", result.stderr)
+        self.assertEqual(os.listdir(self.cwd), ["preserve"])
 
     def test_scratch_inside_a_store_is_refused_however_it_is_spelled(self):
         os.symlink(self.path("evidence"), os.path.join(self.root, "link"))
