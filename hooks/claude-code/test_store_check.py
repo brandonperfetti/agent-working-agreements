@@ -719,9 +719,13 @@ class StoreCheckTest(unittest.TestCase):
         with open(startup, "w") as handle:
             handle.write("readonly PWD\n")
         result = subprocess.run(["bash", harness], cwd=self.store, capture_output=True, text=True,
-                                env=dict(env, TMPDIR=newline_parent, BASH_ENV=startup), timeout=10)
+                                env=dict(env, TMPDIR=newline_parent, BASH_ENV=startup, LC_ALL="C"), timeout=10)
         self.assertEqual(result.returncode, 1)
-        self.assertIn(expected + "\n", result.stderr)
+        if "openclaw-runbook-test." in result.stderr:
+            self.assertIn(expected + "\n", result.stderr)
+        else:
+            # Bash 5 can refuse cd when it cannot update its read-only PWD.
+            self.assertIn("PWD: readonly variable", result.stderr)
         self.assertNotIn("cleanup-attempted", result.stderr)
 
         for name in ("-h", "--help"):
