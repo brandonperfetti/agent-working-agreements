@@ -128,7 +128,8 @@ def tree_kind(name):
 
 def file_kind(name, size):
     """The kind of a file that is a finding by its name and length, or None."""
-    if DATED_BACKUP.sub(".bak", name.lower()).endswith(ARCHIVES):
+    name = name.lower()
+    if name.endswith(ARCHIVES) or DATED_BACKUP.sub(".bak", name).endswith(ARCHIVES):
         return "archive" if size > ARCHIVE_MIB * 2**20 else None
     return "large file" if size > FILE_MIB * 2**20 else None
 
@@ -139,8 +140,10 @@ def is_app(path, name):
         return True
     if name == "node_modules":
         return False  # an install, whatever it holds
+    resources = os.path.join(path, "Resources")
     try:
-        return stat.S_ISREG(os.lstat(os.path.join(path, "Resources", "app.asar")).st_mode)
+        return (stat.S_ISDIR(os.lstat(resources).st_mode)
+                and stat.S_ISREG(os.lstat(os.path.join(resources, "app.asar")).st_mode))
     except OSError:
         return False
 

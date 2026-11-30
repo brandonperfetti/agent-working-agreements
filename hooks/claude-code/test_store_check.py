@@ -155,8 +155,8 @@ class StoreCheckTest(unittest.TestCase):
                 self.assertNotIn(at, [finding[1] for finding in found])
         self.assertIn("archive: {} (10.0 MiB > 10 MiB)".format(over), self.cli()[1].splitlines())
 
-    def test_archive_names_match_without_regard_to_case(self):
-        path = self.sized("evidence", "Bundle.ZIP", size=11 * 2**20)
+    def test_literal_archive_suffix_takes_precedence_over_backup_name_normalization(self):
+        path = self.sized("evidence", "dataset.bak-2024.ZIP", size=11 * 2**20)
         self.assertEqual(store_check.scan(self.store), [("archive", path, 11 * 2**20)])
 
     def test_any_file_over_fifty_mib_is_reported_and_one_at_fifty_is_not(self):
@@ -194,6 +194,18 @@ class StoreCheckTest(unittest.TestCase):
         tree = os.path.dirname(self.make("evidence", "x", "dist", "y"))
         os.makedirs(os.path.join(self.store, "evidence", "x", "Resources", "app.asar"))
         self.assertEqual(self.paths(), [tree])
+
+    def test_symlinked_resources_does_not_make_an_app(self):
+        tree = os.path.dirname(self.make("evidence", "x", "dist", "y"))
+        resources = os.path.join(self.root, "resources")
+        os.mkdir(resources)
+        with open(os.path.join(resources, "app.asar"), "w"):
+            pass
+        os.symlink(resources, os.path.join(self.store, "evidence", "x", "Resources"))
+
+        self.assertEqual(store_check.scan(self.store), [("dist", tree, None)])
+        result = self.run_cli("check", "--under", tree)
+        self.assertEqual((result.returncode, result.stdout.strip()), (1, "dist: " + tree))
 
     def test_an_entry_that_vanishes_during_the_walk_is_not_an_error(self):
         path = self.sized("evidence", "seed.zip", size=11 * 2**20)
