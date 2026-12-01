@@ -70,6 +70,45 @@ export function isContentWrite(toolName, args) {
   return Object.hasOwn(params, "id") && Number.isInteger(params.id) && Object.hasOwn(params, "content") && isObject(params.content);
 }
 
+// Codex reports its native apply_patch to the hook under that name, with the raw patch in `command`
+// and no other field; it parses and applies the patch, and no part of it is run (#344; read on
+// OpenClaw 2026.11.9 with Codex 0.172.0). This is Codex's documented grammar, whole. Anything else,
+// what only its lenient parser takes included (a heredoc, CRLF, space around the envelope, an
+// environment line), keeps the command path in decide.
+const FILE_LINE = /^\*\*\* (Add|Delete|Update) File: .*\S/;
+const MOVE_LINE = /^\*\*\* Move to: .*\S/;
+export function isPatch(text) {
+  if (text.includes("\r")) return false;
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  if (lines.length < 3 || lines[0] !== "*** Begin Patch" || lines.at(-1) !== "*** End Patch") return false;
+  let operation; // of the file the line belongs to
+  let previous; // what the line before was
+  for (const line of lines.slice(1, -1)) {
+    const file = FILE_LINE.exec(line);
+    if (file) {
+      if (operation === "Add" && previous !== "change") return false;
+      operation = file[1];
+      previous = "file";
+      continue;
+    }
+    if (previous === "end") return false;
+    if (operation === "Add" ? line.startsWith("+") : operation === "Update" && /^[-+ ]/.test(line)) previous = "change";
+    else if (operation !== "Update") return false;
+    else if (line === "@@" || line.startsWith("@@ ")) previous = "context";
+    else if (previous === "file" && MOVE_LINE.test(line)) previous = "move";
+    else if (previous === "change" && line === "*** End of File") previous = "end";
+    else return false;
+  }
+  return operation !== "Add" || previous === "change";
+}
+
+/** Whether a tool call is, whole, a native Codex patch: the name as it was called, and one field. */
+export function isNativePatch(calledAs, params) {
+  if (calledAs !== "apply_patch" || !isObject(params)) return false;
+  return Reflect.ownKeys(params).length === 1 && Object.hasOwn(params, "command") && typeof params.command === "string" && isPatch(params.command);
+}
+
 const SHELL_BINARIES = new Set(["bash", "sh", "zsh"]);
 const MERGE = /merge/i;
 const GITHUB = /(^|[^A-Za-z0-9_-])gh([^A-Za-z0-9_-]|$)|github|pulls?\b|pull_?request/i;
@@ -209,6 +248,7 @@ export async function decide(calledAs, params, runGuard, { kind, inputKind } = {
       return block(`a GitHub merge through ${toolName}, not the shell; no API call is an equivalent route`, "non-shell-merge", "other");
     }
   }
+  if (isNativePatch(calledAs, params)) return allow("text");
   if (typeof command === "string") {
     const env = envProblem(args.env);
     if (env) return block(env, "exec-env", "shell");
