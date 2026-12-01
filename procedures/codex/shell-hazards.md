@@ -18,8 +18,8 @@ dispatched worker (desktop app).
 **Implements:** `clients/codex.md` *Hazards*; A2 (claims keep their execution boundary) and B0
 (capability is measured, not assumed).
 
-**Stop:** A required operation with no permitted route: B2 item 5, naming the capability and its
-restoration owner. A sandbox denial alone is never that.
+**Stop:** A required operation with no permitted route: B2 item 5, asking its restoration owner for
+the capability and keeping independent work going. A sandbox denial alone is never that.
 
 ---
 
