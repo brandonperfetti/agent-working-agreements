@@ -202,8 +202,8 @@ export async function decide(calledAs, params, runGuard, { kind, inputKind } = {
   if (!SHELL_TOOLS.has(toolName) && !textTool) {
     // The tool's own name counts: a merge tool's parameters need not say "merge". An incidental
     // command field cannot turn a non-shell merge call into guarded shell execution.
-    // In the known content write the code and its article are data; every other parameter counts.
-    const counted = isContentWrite(toolName, args) ? { ...args, code: undefined, params: undefined } : args;
+    // In the known content write the article in `params` is data; every other parameter counts.
+    const counted = isContentWrite(toolName, args) ? { ...args, params: undefined } : args;
     const text = `${toolName} ${JSON.stringify(counted)}`;
     if (MERGE.test(text) && GITHUB.test(text)) {
       return block(`a GitHub merge through ${toolName}, not the shell; no API call is an equivalent route`, "non-shell-merge", "other");

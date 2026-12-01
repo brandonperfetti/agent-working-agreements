@@ -730,7 +730,7 @@ test("a merge chosen by params, or by any code but the known module, is blocked"
 test("every other part of a known content write is fixed, or still counts", async () => {
   const { id, content } = ARTICLE;
   for (const params of [
-    undefined, null, [], [ARTICLE], PROSE, {}, { id }, { content }, { ...ARTICLE, draft: false }, { ...ARTICLE, where: "{}" }, { ...ARTICLE, c: "github_pr_merge" },
+    undefined, null, [], [ARTICLE], Object.assign([], ARTICLE), PROSE, {}, { id }, { content }, { ...ARTICLE, draft: false }, { ...ARTICLE, where: "{}" }, { ...ARTICLE, c: "github_pr_merge" },
     { id: "12", content }, { id: 1.5, content }, { id: null, content }, { id: { in: [1] }, content }, { id, content: PROSE }, { id, content: [content] }, { id, content: null },
     { ID: id, content }, { "content,id": content }, { id, "content,x": content }, { ...ARTICLE, toJSON: "x" }, { ...ARTICLE, code: CMS_CODE },
     { id: 12.0000001, content }, { id: Infinity, content }, JSON.parse(`{"id":12,"content":{},"__proto__":${JSON.stringify(content)}}`),
