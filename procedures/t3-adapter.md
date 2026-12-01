@@ -8,8 +8,9 @@ delegate's model and effort.
 **Implements:** A2 evidence, A3 continuation, A4 model and effort, A6 receipts and B0
 capability-based mode selection.
 
-**Stop:** Stop only an operation with no supported authorized route; name its restoration owner
-under B2. Provider login or a successful fixture does not qualify every repository or remote route.
+**Stop:** Stop only an operation with no supported authorized route; ask its restoration owner for
+the capability under B2 and keep independent work going. Provider login or a successful fixture does
+not qualify every repository or remote route.
 
 This procedure carries mechanics for a rule in
 [`../AGENT-WORKING-AGREEMENTS.md`](../AGENT-WORKING-AGREEMENTS.md); it never overrides Parts A–B,
@@ -41,14 +42,13 @@ including evidence capture and artifact placement when writing receipts.
    from resumed execution, desktop quit, sleep or reboot recovery. Keep unqualified routes and
    their available fallbacks explicit without blocking unrelated qualified local work.
 6. **Route each delegated task.** Apply the model-and-effort rule of
-   [orchestration seats](orchestration-seats.md), setting both through the host's current
-   delegation options, whose schemas stay the host's. Start from the defaults below; a default
-   row is reason enough. Depart where difficulty, uncertainty, consequence, verification or likely
-   rework calls for it, saying why in the dispatch or its task result; escalate for a concrete
-   risk or failed approach, not by habit. An owner-pinned or owner-named setting wins; routing
-   asks no per-dispatch approval. A rejected route is a scoped limit (step 2): continue on a
-   supported approved route (a rejection authorizes no paid or API route) and draw no model
-   result from it.
+   [orchestration seats](orchestration-seats.md), setting both through the host's current delegation
+   options, whose schemas stay the host's. Start from the defaults below; a default row is reason
+   enough. Depart where difficulty, uncertainty, consequence, verification or likely rework calls
+   for it, saying why in the dispatch or its task result; escalate for a concrete risk or failed
+   approach, not by habit. An owner-pinned or owner-named setting wins; routing asks no per-dispatch
+   approval. A rejected route is a scoped limit (step 2): continue on a supported approved route (a
+   rejection authorizes no paid or API route) and draw no model result from it.
 7. **Delegate where it pays.** Do trivial work, or work whose delegation costs more than it
    saves, directly. Overlap independent fenced lanes while dependencies and host resources
    allow; shared integration and heavy runtime stay with the delivery owner. Batch and trial

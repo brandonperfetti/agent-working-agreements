@@ -10,7 +10,7 @@ service context; Bull for host and runtime facts.
 `clients/openclaw.md` *Delivery topology*.
 
 **Stop:** Any failed fetch, OID mismatch, dirty tree, path overlap or unreadable inventory: stop,
-retain and report; never force. The stop names its restoration owner (B2 item 5).
+retain, report; never force. Ask its restoration owner for the capability; keep working (B2 item 5).
 
 This procedure implements the canonical agreement; it never overrides Parts A–B, and
 a rule here that contradicts one there is the rule that is wrong. Two harms shape it: a delivery
