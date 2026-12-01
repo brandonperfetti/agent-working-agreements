@@ -15,7 +15,7 @@ assert.equal(scratchCheck.status, 0, scratchCheck.stderr || String(scratchCheck.
 const LOG_FILE = join(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-log-")), "log.jsonl");
 process.env.AWA_GUARD_GIT_LOG = LOG_FILE;
 writeFileSync(LOG_FILE, "", { mode: 0o600 });
-const { commandOf, decide, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
+const { CMS_UPDATE, commandOf, decide, isContentWrite, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
 const { checkFiles, checkInspection, install, isUnset, patchFor, readList, resolveBin, DEFAULT_BIN, SOURCES } = await import("./install.mjs");
 const { default: plugin, record } = await import("./awa-guard-git.mjs");
 const PASS = (route) => ({ block: false, reasonCode: "allowed", route });
@@ -647,4 +647,135 @@ test("unavailable log parents leave enforcement intact without creating a fallba
   assert.equal(existsSync(join(dir, "missing")), false, "logging creates no parent");
   assert.equal(statSync(notDirectory).isFile(), true);
   assert.equal(readFileSync(LOG_FILE, "utf8"), priorLog, "there is no fallback to the original log");
+});
+
+// The content write the relay knows whole (#334): the code of the call blocked on 2026-11-29, with its
+// article elided. Several cases come from the OpenClaw team's proposal of that day.
+const KODY = "mcp__kody_local_celld__execute";
+const PROSE = "The merged configuration: merge the GitHub pull request at https://github.com/a/b/pull/1, or run gh pr merge.";
+const CMS_CODE = "import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})";
+const ARTICLE = { id: 12, content: { root: { type: "root", children: [{ type: "text", text: PROSE }, { fields: { url: "https://github.com/a/b" } }] } } };
+const CMS_CALL = { code: CMS_CODE, params: ARTICLE };
+const notRun = async () => assert.fail("the guard is not run");
+const reasonFor = async (args, tool = KODY) => (await decide(tool, args, notRun)).reasonCode;
+
+// Each is, or could be, a GitHub merge, and the two-word rule has always blocked it.
+const MERGES = [
+  "kody.github_pr_merge({})",
+  'kody["github_pr_merge"]({})',
+  'kody.mcp["github"].merge_pull_request({})',
+  'kody["github_pr_"+"merge"]({})',
+  "fetch('https://api.github.com/repos/a/b/pulls/1/merge',{method:'PUT'})",
+  "fetch(`https://api.github.com/repos/a/b/pulls/${1}/merge`,{method:'PUT'})",
+  "fetch('https://api.git'+'hub.com/repos/a/b/pulls/1/merge',{method:'PUT'})",
+  "fetch('https://api.github.com/graphql',{method:'POST',body:'mutation{mergePullRequest(input:{})}'})",
+  "fetch('https://api.github.com/graphql',{method:'POST',body:'mutation{enablePullRequestAutoMerge(input:{})}'})",
+  'eval("kody.github_pr_merge({})")',
+  "Function('return kody.github_pr_merge({})')()",
+  "import('kody:@a/github/merge')",
+];
+
+test("a content write whose text mentions merging and GitHub is allowed", async () => {
+  assert.equal(CMS_UPDATE, CMS_CODE, "the caller's text, recovered 2026-12-01");
+  assert.deepEqual(await decide(KODY, CMS_CALL, notRun), PASS("other"));
+  const options = { idempotencyKey: "sloane-batch1-12-20261129-content-only-1", responseLimit: 160000 };
+  assert.deepEqual(await decide(KODY, { ...CMS_CALL, ...options }, notRun), PASS("other"));
+  assert.equal(await reasonFor({ code: CMS_CODE, params: { id: 12, content: { root: PROSE.repeat(20000) } } }), "allowed");
+});
+
+test("a merge in a code-running tool is blocked alone and beside, inside or around a content write", async () => {
+  for (const merge of MERGES) {
+    assert.equal(await reasonFor({ code: `export default async () => { ${merge} }` }), "non-shell-merge", merge);
+    for (const changed of [
+      `${merge};${CMS_CODE}`, `${CMS_CODE};${merge}`, `${CMS_CODE}\n${merge}`, `${CMS_CODE},${merge}`, `/*${CMS_CODE}*/${merge}`, `${CMS_CODE}//\n;${merge}`,
+      CMS_CODE.replace("export default", `${merge};export default`), CMS_CODE.replace("=>", `=>${merge}||`), CMS_CODE.replace("{id:", `{x:${merge},id:`),
+      CMS_CODE.replace("async(", `async(x=${merge},`),
+    ]) {
+      assert.equal(await reasonFor({ code: changed, params: ARTICLE }), "non-shell-merge", changed);
+    }
+  }
+});
+
+test("a merge chosen by params, or by any code but the known module, is blocked", async () => {
+  const params = { c: "github_pr_merge", a: {}, u: "https://api.github.com/repos/a/b/pulls/1/merge" };
+  for (const code of [
+    "import { kody } from 'kody:runtime'\nexport default (p) => kody[p.c](p.a)",
+    "export default (p) => fetch(p.u, { method: 'PUT' })",
+    "export default (p) => eval(p.a)",
+  ]) {
+    assert.equal(await reasonFor({ code, params }), "non-shell-merge", code);
+  }
+  // Near the known module: another operation, server, scope, spelling or argument.
+  for (const [from, to] of [
+    ["updatePosts", "deletePosts"], ["updatePosts", "createPosts"], ["updatePosts", "updateMedia"], ["updatePosts", "UpdatePosts"],
+    ["updatePosts", "update\\u0050osts"], [".updatePosts", "[p.c]"], [".updatePosts", "['updatePosts']"], [".updatePosts", "?.updatePosts"],
+    ["production", "staging"], ["'bp-portfolio-production-cms'", "'github'"], ["'bp-portfolio-production-cms'", "p.id"],
+    ["kody:runtime", "kody:@a/github/merge"], ["{kody}", "{x as kody}"], ["kody.mcp", "globalThis.kody.mcp"], ["kody.mcp", "kody​.mcp"],
+    ["draft:true", "draft:p.draft"], ["{id:p.id,draft:true,content:p.content}", "p"], ["content:p.content", "...p"], ["await ", ""],
+    [";export", "; export"], ["'", '"'], ["import", "Import"], ["import", "﻿import"], ["import", " import"], ["(p)", "(p,x=p.c())"],
+    ["})", "}) "], ["})", "});"], ["})", "})\n"], ["})", "})//"], ["})", "}) "], ["})", "})\0"],
+  ]) {
+    const code = CMS_CODE.replace(from, to);
+    assert.notEqual(code, CMS_CODE, from);
+    assert.equal(await reasonFor({ code, params: ARTICLE }), "non-shell-merge", code);
+  }
+  // One character anywhere, removed, doubled or replaced.
+  for (let i = 0; i < CMS_CODE.length; i++) {
+    for (const text of ["", CMS_CODE[i] + CMS_CODE[i], "`", "("]) {
+      const code = CMS_CODE.slice(0, i) + text + CMS_CODE.slice(i + 1);
+      if (code !== CMS_CODE) assert.equal(await reasonFor({ code, params: ARTICLE }), "non-shell-merge", code);
+    }
+  }
+});
+
+test("every other part of a known content write is fixed, or still counts", async () => {
+  const { id, content } = ARTICLE;
+  for (const params of [
+    undefined, null, [], [ARTICLE], Object.assign([], ARTICLE), PROSE, {}, { id }, { content }, { ...ARTICLE, draft: false }, { ...ARTICLE, where: "{}" }, { ...ARTICLE, c: "github_pr_merge" },
+    { id: "12", content }, { id: 1.5, content }, { id: null, content }, { id: { in: [1] }, content }, { id, content: PROSE }, { id, content: [content] }, { id, content: null },
+    { ID: id, content }, { "content,id": content }, { id, "content,x": content }, { ...ARTICLE, toJSON: "x" }, { ...ARTICLE, code: CMS_CODE },
+    { id: 12.0000001, content }, { id: Infinity, content }, JSON.parse(`{"id":12,"content":{},"__proto__":${JSON.stringify(content)}}`),
+    JSON.parse(`{"id":12,"__proto__":{"content":${JSON.stringify(content)}}}`),
+    Object.assign(Object.create({ content }), { id, x: PROSE }), Object.assign(Object.create({ id }), { content, x: PROSE }),
+  ]) {
+    const call = { code: CMS_CODE, params };
+    assert.equal(isContentWrite(KODY, call), false, JSON.stringify(params));
+    if (/merge/.test(JSON.stringify(params))) assert.equal(await reasonFor(call), "non-shell-merge", JSON.stringify(params));
+    assert.equal(await reasonFor({ ...call, memoryContext: "github merge" }), "non-shell-merge");
+  }
+  for (const extra of [
+    { command: "true" }, { cmd: ["true"] }, { invoke: "kody:@a/b/c" }, { module: "x" }, { source: CMS_CODE }, { script: CMS_CODE }, { input: { code: CMS_CODE } }, { language: "js" },
+    { Code: "x" }, { tool: "github" }, { memoryContext: "" }, { conversationId: "c" },
+    { idempotencyKey: 1 }, { idempotencyKey: null }, { responseLimit: "1" }, { responseLimit: 1.5 }, { responseLimit: {} },
+    { idempotencyKey: "github merge" }, JSON.parse('{"__proto__":1}'),
+  ]) {
+    assert.equal(await reasonFor({ ...CMS_CALL, ...extra }), "non-shell-merge", JSON.stringify(extra));
+  }
+  for (const key of ["params", "module", "source", "script", "input", "Code", "codes"]) {
+    assert.equal(await reasonFor({ [key]: CMS_CODE, text: PROSE }), "non-shell-merge", `the code under ${key}`);
+    assert.equal(await reasonFor({ code: "export default (p) => p", [key]: key === "params" ? ARTICLE : CMS_CODE, text: PROSE }), "non-shell-merge", key);
+  }
+  for (const code of [undefined, null, 7, [CMS_CODE], { text: CMS_CODE }, { toString: CMS_CODE }]) {
+    assert.equal(await reasonFor({ code, params: ARTICLE }), "non-shell-merge", JSON.stringify(code));
+  }
+  // `params` keeps counting beside any other code, a merge in it included.
+  assert.equal(await reasonFor({ code: `${CMS_CODE};0`, params: { id: 12, content: { merge: "https://api.github.com/repos/a/b/pulls/1/merge" } } }), "non-shell-merge");
+  for (const tool of [
+    "kody-local-celld__execute", "xmcp__kody_local_celld__execute", "mcp__kody_local_celld__Execute", "mcp__kody-local-celld__execute", "mcp__kody_local_celld__execute_",
+    "openclawmcp__kody_local_celld__execute", "openclaw__mcp__kody_local_celld__execute", "kody-local__execute", "mcp__github__execute", "execute", "", "toString", "__proto__",
+  ]) {
+    assert.equal(await reasonFor(CMS_CALL, tool), "non-shell-merge", tool);
+  }
+});
+
+test("sessions_send as a Codex-harness turn reports it is the text tool; no other spelling or tool is", async () => {
+  assert.equal(toolOf("openclawsessions_send"), "sessions_send");
+  assert.deepEqual(await decide("openclawsessions_send", { message: PROSE }, notRun), PASS("text"));
+  for (const tool of [
+    "openclaw__sessions_send", "Openclawsessions_send", "openclawsessions_send2", "xopenclawsessions_send", "openclaw_directsessions_send", "openclawopenclawsessions_send",
+    "openclawwrite", "openclaw__write", "openclawmessage", "openclawsessions_spawn", "openclaw__sessions_spawn", "openclawsessions_yield", "openclawautomations", "github__write",
+    "notion__create_page", "linear__save_comment", "bp-portfolio-production-cms__updatePosts", "mcp_call",
+  ]) {
+    assert.equal(await reasonFor({ text: PROSE }, tool), "non-shell-merge", tool);
+  }
 });

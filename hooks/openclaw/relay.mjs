@@ -22,7 +22,7 @@ export const SHELL_TOOLS = new Set([
 // Tools whose parameters are text: a file, a patch, a message, a search or a plan (`update_plan`,
 // renamed `progress_card`, only shows its steps). A merge named in them is prose, not a call. Every
 // other tool that names GitHub and a merge (an MCP tool such as Kody's execute, a process write) is
-// blocked: no API call is an equivalent route.
+// blocked, but for the article in the one content write below: no API call is an equivalent route.
 export const TEXT_TOOLS = new Set([
   "read", "write", "edit", "apply_patch", "message", "sessions_send", "sessions_spawn", "memory_write",
   "memory_search", "memory_get", "web_search", "web_fetch", "session_status", "tool_search",
@@ -34,14 +34,42 @@ export const SESSION_TOOLS = new Set(["process", "gateway_process"]);
 // (`openclawgateway_exec`, measured on OpenClaw 2026.11.1; the model sees `openclaw__gateway_exec`),
 // and the bridge then calls it by its own name. Both spellings are the same shell or session tool.
 const NAMESPACES = ["openclaw__", "openclaw"];
+// The one text tool a harness turn has been seen to report that way: refused calls of 2026-11-26
+// and 2026-11-28.
+const CODEX_SESSIONS_SEND = "openclawsessions_send";
 export function toolOf(name) {
   if (typeof name !== "string") return name;
+  if (name === CODEX_SESSIONS_SEND) return "sessions_send";
   for (const prefix of NAMESPACES) {
     const rest = name.slice(prefix.length);
     if (name.startsWith(prefix) && (SHELL_TOOLS.has(rest) || SESSION_TOOLS.has(rest))) return rest;
   }
   return name;
 }
+// Kody's execute runs the JavaScript it is given, so what a call does is in its code (#334). The
+// relay does not parse JavaScript: it knows one whole module, compared character for character and
+// under its caller's tool name, which saves one article's content as a draft in the production CMS.
+// The article is in `params`, which Kody hands the module as JSON. Any other code, this one with
+// anything added or changed included, keeps the two-word rule in decide.
+const CMS_TOOL = "mcp__kody_local_celld__execute";
+export const CMS_UPDATE = "import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})";
+const CMS_KEYS = new Set(["code", "params", "idempotencyKey", "responseLimit"]);
+
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Whether a tool call is, whole, the known content write. */
+export function isContentWrite(toolName, args) {
+  const { code, params, idempotencyKey, responseLimit } = args;
+  if (toolName !== CMS_TOOL || code !== CMS_UPDATE) return false;
+  if (!Object.keys(args).every((key) => CMS_KEYS.has(key))) return false;
+  if (idempotencyKey !== undefined && typeof idempotencyKey !== "string") return false;
+  if (responseLimit !== undefined && !Number.isInteger(responseLimit)) return false;
+  if (!isObject(params) || Object.keys(params).length !== 2) return false;
+  return Object.hasOwn(params, "id") && Number.isInteger(params.id) && Object.hasOwn(params, "content") && isObject(params.content);
+}
+
 const SHELL_BINARIES = new Set(["bash", "sh", "zsh"]);
 const MERGE = /merge/i;
 const GITHUB = /(^|[^A-Za-z0-9_-])gh([^A-Za-z0-9_-]|$)|github|pulls?\b|pull_?request/i;
@@ -174,7 +202,9 @@ export async function decide(calledAs, params, runGuard, { kind, inputKind } = {
   if (!SHELL_TOOLS.has(toolName) && !textTool) {
     // The tool's own name counts: a merge tool's parameters need not say "merge". An incidental
     // command field cannot turn a non-shell merge call into guarded shell execution.
-    const text = `${toolName} ${JSON.stringify(args)}`;
+    // In the known content write the article in `params` is data; every other parameter counts.
+    const counted = isContentWrite(toolName, args) ? { ...args, params: undefined } : args;
+    const text = `${toolName} ${JSON.stringify(counted)}`;
     if (MERGE.test(text) && GITHUB.test(text)) {
       return block(`a GitHub merge through ${toolName}, not the shell; no API call is an equivalent route`, "non-shell-merge", "other");
     }
