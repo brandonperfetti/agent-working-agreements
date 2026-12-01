@@ -450,7 +450,7 @@ function stubCli(dir, name, { fail = false, config = "[]" } = {}) {
     "#!/bin/sh",
     `printf '%s\\n' "$*" >> '${calls}'`,
     `[ "$1" = --version ] && { echo 'OpenClaw 2026.11.3-stub'; exit 0; }`,
-    fail ? "exit 1" : `[ "$1" = plugins ] && { echo '${inspection}'; exit 0; }`,
+    fail ? "exit 1" : `[ "$1" = plugins ] && { printf '%s\\n' '${inspection}'; exit 0; }`,
     `[ "$1" = config ] && { echo '${config}'; exit 0; }`,
     "exit 1",
     "",
@@ -497,9 +497,10 @@ test("a failed inspection names the CLI that ran and its version", () => {
   const patch = runInstaller(["--print-patch", "--target", target, "--openclaw-bin", garbled.bin]);
   assert.equal(patch.status, 1);
   assert.ok(patch.stderr.includes(`returned no JSON (CLI ${garbled.bin}, version OpenClaw 2026.11.3-stub)`), patch.stderr);
-  const missing = runInstaller(["--check", "--target", target]);
+  const home = join(dir, "no-cli-home");
+  const missing = runInstaller(["--check", "--target", target], { HOME: home });
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /\(CLI \S+\/\.openclaw\/bin\/openclaw, version unreadable\)/);
+  assert.ok(missing.stderr.includes(`(CLI ${join(home, ".openclaw", "bin", "openclaw")}, version unreadable)`), missing.stderr);
 });
 
 // Read the actual appendFile output, with an offset so each case owns its observed rows.

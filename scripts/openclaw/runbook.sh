@@ -228,7 +228,7 @@ openclaw_bound() {
 # Remove a delivery worktree and its local branch once its feature PR has merged into develop.
 cleanup() {
   local repo='' branch='' root='' managed_root='' openclaw='' state_dir='' config_path=''
-  local profile='' profile_bound='' quiesced_by='' scratch
+  local profile='' profile_bound='' quiesced_by='' scratch_parent scratch
   local usage_line="cleanup --repo <dir> --branch <name> --protected-root <dir> --managed-root <dir>"
   usage_line="$usage_line --openclaw <cmd> --state-dir <dir> --config-path <file> (--profile <name> | --no-profile)"
   usage_line="$usage_line --quiesced-by <owner>"
@@ -253,13 +253,25 @@ cleanup() {
     usage "$usage_line"
   # The shell cannot hold writers off without a lock: the delivery owner's guarantee is recorded (#279).
   audit "quiescence: nothing writes to the worktree of $branch from the first status check through removal, guaranteed by $quiesced_by"
-  # A template, so TMPDIR is honoured on macOS too, where a bare `mktemp -d` ignores it.
-  "$PYTHON" -I "$(dirname "${BASH_SOURCE[0]}")/../../hooks/claude-code/store_check.py" scratch "${TMPDIR:-/tmp}" ||
+  # One physical parent is checked, allocated under and cleaned up (#335). A relative TMPDIR gets
+  # `./`, so `cd` never reads it as an option or as `-`. The `.` keeps a newline that ends the name.
+  scratch_parent=${TMPDIR:-/tmp}
+  case $scratch_parent in /*) ;; *) scratch_parent=./$scratch_parent ;; esac
+  scratch_parent=$(CDPATH='' cd -P -- "$scratch_parent" 2>/dev/null && pwd -P && printf .) ||
+    stop "the scratch parent cannot be resolved; check TMPDIR"
+  scratch_parent=${scratch_parent%$'\n.'}
+  "$PYTHON" -I "$(dirname "${BASH_SOURCE[0]}")/../../hooks/claude-code/store_check.py" scratch -- "$scratch_parent" ||
     stop "scratch path was inside an _agent/ store or could not be verified; check TMPDIR"
-  scratch=$(mktemp -d "${TMPDIR:-/tmp}/openclaw-runbook.XXXXXX") || stop "no scratch directory for the inventory"
-  # Expanded now: the trap runs at exit, after this function's locals are gone.
-  # shellcheck disable=SC2064
-  trap "rm -rf -- $(printf '%q' "$scratch")" EXIT
+  # A template, so TMPDIR is honoured on macOS too, where a bare `mktemp -d` ignores it.
+  scratch=$(mktemp -d "${scratch_parent%/}/openclaw-runbook.XXXXXX") || stop "no scratch directory for the inventory"
+  case $scratch in
+    "${scratch_parent%/}"/openclaw-runbook.??????) ;;
+    *) stop "mktemp named '$scratch', not a directory under $scratch_parent; remove nothing" ;;
+  esac
+  [ -d "$scratch" ] && [ ! -L "$scratch" ] || stop "mktemp made no directory at $scratch; remove nothing"
+  # Global, not a local: the trap runs at exit and reads the value itself, with no text to re-parse.
+  runbook_scratch=$scratch
+  trap 'rm -rf -- "$runbook_scratch"' EXIT
 
   local inventory status i path='' candidates='' matches=0 why canonical_other canonical_repo
   inventory=$(git -C "$repo" worktree list --porcelain) ||
