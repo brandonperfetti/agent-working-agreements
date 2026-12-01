@@ -22,7 +22,8 @@ not: the relay reads no JavaScript, so it knows one Kody `execute` call, compare
 character. Any other code, or the same code with anything added, keeps the rule above, and so does
 a content tool the relay does not know.
 
-That call saves a CMS draft and cannot publish; the CMS's own save hooks still run. It goes through
+That call asks the CMS to save a draft: `draft:true` is fixed in its code, and it has no publish
+option. What the CMS does with the save, its hooks included, is the CMS's. The call goes through
 `mcp__kody_local_celld__execute` with exactly this `code`:
 
 ```js
