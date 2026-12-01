@@ -313,7 +313,7 @@ const RUN = "gh pr merge 1 --admin";
 const PATCHES = [
   REMOVED, SPOKEN, ADD, REMOVED + "\n",
   patch("*** Delete File: a.md"),
-  patch("*** Update File: a.md", "*** Move to: b.md"),
+  patch("*** Update File: a.md", "*** Move to: b.md", "@@", "-a"), patch("*** Update File: a.md", "+a"),
   patch("*** Update File: a.md", "*** Move to: b.md", "@@ def f():", "-a", "+b", "@@", " c", "*** End of File", "*** Add File: d e.md", "+", "*** Delete File: f"),
   // What a patch writes is data: a command, a heredoc, another envelope.
   patch("*** Add File: a.md", "+" + RUN, "+git push --force origin feature", `+$(${RUN})`),
@@ -333,6 +333,11 @@ const NOT_PATCHES = [
   patch("*** Update File: a.md", "@@", "+x", RUN), patch("*** Update File: a.md", "@@" + RUN),
   patch("*** Update File: a.md", "*** Move to: b.md", RUN), patch("*** Update File: a.md", "@@", "+x", "", "+y"),
   patch("*** Update File: a.md", "@@", "+x", "*** End of File", " " + RUN), patch("*** Update File: a.md", "\t" + RUN),
+  // what Codex's parser refuses: an update or a context marker with no line, a name of only space
+  patch("*** Update File: a.md"), patch("*** Update File: a.md", "*** Move to: b.md"), patch("*** Update File: a.md", "@@"), patch("*** Update File: a.md", "@@ f"),
+  patch("*** Update File: a.md", "@@", "-old", "+new", "@@"), patch("*** Update File: a.md", "@@", "@@", "+x"), patch("*** Update File: a.md", "@@ f", "@@ g", "+x"),
+  patch("*** Update File: a.md", "*** Add File: b.md", "+x"), patch("*** Update File: a.md", "@@", "*** Delete File: b"), patch("*** Update File: a.md", "*** Move to: b.md", "*** Delete File: c"),
+  patch("*** Update File: a.md", "@@", "*** End of File"), patch("*** Add File: \u0085", "+x"), patch("*** Delete File: \u0085"), patch("*** Update File: a.md", "*** Move to: \u0085", "+x"),
   // lines out of place
   patch("+x"), patch("@@", "+x"), patch("*** Add File: a.md"), patch("*** Add File: ", "+x"), patch("*** Add File:  ", "+x"),
   patch("*** Add File: a.md", "*** Add File: b.md", "+x"), patch("*** Update File: a.md", "@@", "+x", "*** Move to: b.md"),

@@ -75,8 +75,8 @@ export function isContentWrite(toolName, args) {
 // OpenClaw 2026.11.9 with Codex 0.172.0). This is Codex's documented grammar, whole. Anything else,
 // what only its lenient parser takes included (a heredoc, CRLF, space around the envelope, an
 // environment line), keeps the command path in decide.
-const FILE_LINE = /^\*\*\* (Add|Delete|Update) File: .*\S/;
-const MOVE_LINE = /^\*\*\* Move to: .*\S/;
+const FILE_LINE = /^\*\*\* (Add|Delete|Update) File: [!-~]/;
+const MOVE_LINE = /^\*\*\* Move to: [!-~]/;
 export function isPatch(text) {
   if (text.includes("\r")) return false;
   const lines = text.split("\n");
@@ -84,10 +84,12 @@ export function isPatch(text) {
   if (lines.length < 3 || lines[0] !== "*** Begin Patch" || lines.at(-1) !== "*** End Patch") return false;
   let operation; // of the file the line belongs to
   let previous; // what the line before was
+  // An added or updated file has a line, and a context marker is followed by one.
+  const open = () => operation === undefined || previous === "context" || (operation !== "Delete" && (previous === "file" || previous === "move"));
   for (const line of lines.slice(1, -1)) {
     const file = FILE_LINE.exec(line);
     if (file) {
-      if (operation === "Add" && previous !== "change") return false;
+      if (operation !== undefined && open()) return false;
       operation = file[1];
       previous = "file";
       continue;
@@ -95,12 +97,12 @@ export function isPatch(text) {
     if (previous === "end") return false;
     if (operation === "Add" ? line.startsWith("+") : operation === "Update" && /^[-+ ]/.test(line)) previous = "change";
     else if (operation !== "Update") return false;
-    else if (line === "@@" || line.startsWith("@@ ")) previous = "context";
+    else if (previous !== "context" && (line === "@@" || line.startsWith("@@ "))) previous = "context";
     else if (previous === "file" && MOVE_LINE.test(line)) previous = "move";
     else if (previous === "change" && line === "*** End of File") previous = "end";
     else return false;
   }
-  return operation !== "Add" || previous === "change";
+  return !open();
 }
 
 /** Whether a tool call is, whole, a native Codex patch: the name as it was called, and one field. */
