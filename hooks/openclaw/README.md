@@ -22,8 +22,8 @@ not: the relay reads no JavaScript, so it knows one Kody `execute` call, compare
 character. Any other code, or the same code with anything added, keeps the rule above, and so does
 a content tool the relay does not know.
 
-That call saves a CMS draft and cannot publish. It goes through `mcp__kody_local_celld__execute`
-with exactly this `code`:
+That call saves a CMS draft and cannot publish; the CMS's own save hooks still run. It goes through
+`mcp__kody_local_celld__execute` with exactly this `code`:
 
 ```js
 import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})

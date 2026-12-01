@@ -22,7 +22,7 @@ export const SHELL_TOOLS = new Set([
 // Tools whose parameters are text: a file, a patch, a message, a search or a plan (`update_plan`,
 // renamed `progress_card`, only shows its steps). A merge named in them is prose, not a call. Every
 // other tool that names GitHub and a merge (an MCP tool such as Kody's execute, a process write) is
-// blocked: no API call is an equivalent route.
+// blocked, but for the article in the one content write below: no API call is an equivalent route.
 export const TEXT_TOOLS = new Set([
   "read", "write", "edit", "apply_patch", "message", "sessions_send", "sessions_spawn", "memory_write",
   "memory_search", "memory_get", "web_search", "web_fetch", "session_status", "tool_search",
