@@ -571,6 +571,144 @@ TMPDIR="$fixture/store/_agent/evidence" expect 3 'scratch path was inside an _ag
 holds "cleanup: refused scratch wrote nothing and removed nothing" \
   test -d "$base/wt-x" -a -z "$(ls -A "$fixture/store/_agent/evidence")"
 
+# --- Scratch: one physical directory is checked, allocated and cleaned up (#335) ----------------
+
+# A copy of the runbook beside a checker that records its arguments and then runs the real one.
+# `mktemp` and `rm` are recorders: the allocator makes a directory only inside this fixture, and
+# nothing the runbook removes is removed. Records are NUL-ended words in one log, in call order.
+new_fixture scratch
+probe="$base/probe"
+mkdir -p "$probe/scripts/openclaw" "$probe/hooks/claude-code" "$base/stubs" "$base/home" "$base/cwd" "$base/unrelated"
+cp "$RUNBOOK" "$probe/scripts/openclaw/runbook.sh"
+cat >"$probe/hooks/claude-code/store_check.py" <<'EOF'
+import os, sys
+with open(os.environ["EVENTS"], "ab") as log:
+    log.write(b"".join(os.fsencode(word) + b"\0" for word in ["check"] + sys.argv[1:]))
+os.execv(sys.executable, [sys.executable, "-I", os.environ["REAL_CHECK"]] + sys.argv[1:])
+EOF
+cat >"$base/stubs/mktemp" <<'EOF'
+#!/bin/sh
+printf '%s\0' mktemp "$@" >>"$EVENTS"
+case $ALLOCATE in
+  foreign) printf '%s\n' "$SENTINEL"; exit 0 ;;
+  silent) exit 0 ;;
+esac
+# Only a path inside the fixture is created: an absolute one under it, or one relative to its cwd.
+[ "$#" -eq 2 ] && [ "$1" = -d ] || exit 1
+case $2 in
+  "$ALLOCATE_UNDER"/*/openclaw-runbook.XXXXXX) ;;
+  [!/-]*/openclaw-runbook.XXXXXX) ;;
+  *) exit 1 ;;
+esac
+made=${2%XXXXXX}stub01
+case $ALLOCATE in
+  missing) ;;
+  link) ln -s "$SENTINEL" "$made" ;;
+  *) mkdir "$made" ;;
+esac
+printf '%s\n' "$made"
+[ "$ALLOCATE" != fail ]
+EOF
+cat >"$base/stubs/rm" <<'EOF'
+#!/bin/sh
+printf '%s\0' rm "$@" >>"$EVENTS"
+EOF
+chmod 755 "$base/stubs/mktemp" "$base/stubs/rm"
+printf 'keep\n' >"$base/unrelated/sentinel"
+printf 'keep\n' >"$base/home/sentinel"
+cleanup_args
+stopping=("${args[@]}")
+stopping[2]="$base/no-repository"  # stops at the first inventory, after the scratch is allocated
+
+# probe <exit> <how mktemp answers> <label> <TMPDIR> <runbook args...>; `expected` holds the records.
+# The run happens in $base/cwd, so a relative TMPDIR resolves inside the fixture.
+probe() {
+  local want=$1 how=$2 label=$3 tmp=$4
+  shift 4
+  : >"$base/events"
+  (
+    cd "$base/cwd" || exit 99
+    if [ "$tmp" = unset ]; then unset TMPDIR; else export TMPDIR="$tmp"; fi
+    export EVENTS="$base/events" REAL_CHECK="$ROOT/hooks/claude-code/store_check.py" ALLOCATE="$how" \
+      ALLOCATE_UNDER="$base" SENTINEL="$base/unrelated" HOME="$base/home" PATH="$base/stubs:$PATH"
+    exec "$BASH" "$probe/scripts/openclaw/runbook.sh" "$@"
+  ) >"$out" 2>"$err"
+  code=$?
+  if [ "$code" != "$want" ]; then
+    report fail "$label" "exit $code, wanted $want"
+  elif ! cmp -s "$base/events" "$base/expected"; then
+    report fail "$label" "recorded $(tr '\0' '|' <"$base/events"), wanted $(tr '\0' '|' <"$base/expected")"
+  elif [ "$(cat "$base/unrelated/sentinel" "$base/home/sentinel")" != $'keep\nkeep' ]; then
+    report fail "$label" "an unrelated sentinel changed"
+  else
+    report ok "$label"
+  fi
+}
+
+records() { printf '%s\0' "$@" >"$base/expected"; }
+
+# bound <label> <TMPDIR> <its physical directory>: the whole sequence uses that one directory.
+bound() {
+  mkdir -p -- "$3"
+  records check scratch -- "$3" mktemp -d "$3/openclaw-runbook.XXXXXX" rm -rf -- "$3/openclaw-runbook.stub01"
+  probe 3 make "scratch: $1" "$2" "${stopping[@]}"
+}
+
+cwd="$base/cwd"
+bound "an ordinary absolute path" "$base/ordinary" "$base/ordinary"
+bound "an ordinary relative path" ordinary "$cwd/ordinary"
+bound "a path with spaces and quotes" "$base/it's a \"dir\" \$(x)" "$base/it's a \"dir\" \$(x)"
+bound "a path ending in a newline" "$base/line"$'\n' "$base/line"$'\n'
+bound "an option-like -p" -p "$cwd/-p"
+bound "an option-like -t" -t "$cwd/-t"
+bound "an option-like value with a space" "-p elsewhere" "$cwd/-p elsewhere"
+bound "an option-like value with two spaces" "-d -t x" "$cwd/-d -t x"
+bound "a long option-like value with a space" "--tmpdir=x y" "$cwd/--tmpdir=x y"
+bound "an option-like value below a directory" "-p x/sub" "$cwd/-p x/sub"
+bound "a bare dash is a directory, not the previous one" - "$cwd/-"
+bound "a double dash" -- "$cwd/--"
+bound "a literal tilde" '~' "$cwd/~"
+bound "a directory below a literal tilde" '~/scratch' "$cwd/~/scratch"
+bound "a literal tilde and a user name" '~root/scratch dir' "$cwd/~root/scratch dir"
+bound "a literal tilde inside an absolute path" "$base/~/scratch" "$base/~/scratch"
+mkdir -p "$base/linked"
+ln -s "$base/linked" "$cwd/-p link"
+bound "an option-like symlink resolves to its target" "-p link" "$base/linked"
+
+# A directory outside the fixture is checked and named to the recorder, which refuses to create it.
+tmp_physical=$(cd -P /tmp && pwd -P)
+for spelling in unset ''; do
+  records check scratch -- "$tmp_physical" mktemp -d "$tmp_physical/openclaw-runbook.XXXXXX"
+  probe 3 make "scratch: ${spelling:-an empty} TMPDIR means /tmp" "$spelling" "${stopping[@]}"
+done
+records check scratch -- / mktemp -d /openclaw-runbook.XXXXXX
+probe 3 make "scratch: the filesystem root" / "${stopping[@]}"
+
+: >"$base/expected"
+probe 3 make "scratch: a directory that does not resolve is neither allocated nor cleaned" "-p nowhere" "${stopping[@]}"
+
+mkdir -p "$cwd/store/_agent/evidence" "$cwd/store/_agent/-p evidence"
+ln -s store/_agent/evidence "$cwd/-p store"
+for spelling in store/_agent/evidence "store/_agent/-p evidence" "-p store"; do
+  records check scratch -- "$(cd -P -- "$cwd/$spelling" && pwd -P)"
+  probe 3 make "scratch: a store path is refused before allocation ($spelling)" "$spelling" "${stopping[@]}"
+done
+
+# Whatever the allocator answers, cleanup is armed only for the directory it was asked to make.
+for how in fail foreign silent missing link; do
+  mkdir "$base/failing-$how"
+  records check scratch -- "$base/failing-$how" mktemp -d "$base/failing-$how/openclaw-runbook.XXXXXX"
+  probe 3 "$how" "scratch: allocation that answers '$how' leaves cleanup unarmed" "$base/failing-$how" "${stopping[@]}"
+done
+
+# The normal end, after the function's locals are gone.
+delivery "$base/wt-x"
+mkdir -p "$cwd/~/end"
+records check scratch -- "$cwd/~/end" mktemp -d "$cwd/~/end/openclaw-runbook.XXXXXX" \
+  rm -rf -- "$cwd/~/end/openclaw-runbook.stub01"
+probe 0 make "scratch: a completed cleanup gives the trap the same directory" '~/end' "${args[@]}"
+holds "scratch: the completed cleanup removed the worktree" test ! -e "$base/wt-x"
+
 if [ "$fail" -ne 0 ]; then
   echo "FAIL: the OpenClaw runbook harness" >&2
   exit 1
