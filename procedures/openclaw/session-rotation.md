@@ -8,7 +8,7 @@ context pressure, compaction, or recovery of an OpenClaw orchestrator.
 **Implements:** A4 continuity and `clients/openclaw.md` *Seats and routes*.
 
 **Stop:** Retain the checkpoint and current owner on an unsafe or unavailable operation;
-name its restoration owner under B2 while independent work continues.
+ask its restoration owner for the capability now (B2) and keep independent work going.
 
 This procedure implements the canonical agreement; it never overrides Parts A–B, and
 a rule here that contradicts one there is the rule that is wrong.
