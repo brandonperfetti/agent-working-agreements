@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // Scratch never goes in an `_agent/` store (#326).
 const SCRATCH_PARENT = realpathSync.native(tmpdir());
@@ -15,7 +15,7 @@ assert.equal(scratchCheck.status, 0, scratchCheck.stderr || String(scratchCheck.
 const LOG_FILE = join(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-log-")), "log.jsonl");
 process.env.AWA_GUARD_GIT_LOG = LOG_FILE;
 writeFileSync(LOG_FILE, "", { mode: 0o600 });
-const { CMS_UPDATE, commandOf, decide, isContentWrite, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
+const { CMS_UPDATE, commandOf, decide, isContentWrite, isNativePatch, isPatch, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
 const { checkFiles, checkInspection, install, isUnset, patchFor, readList, resolveBin, DEFAULT_BIN, SOURCES } = await import("./install.mjs");
 const { default: plugin, record } = await import("./awa-guard-git.mjs");
 const PASS = (route) => ({ block: false, reasonCode: "allowed", route });
@@ -302,6 +302,131 @@ test("decide refuses an exec env that changes git or gh, and passes other env", 
   }
   assert.deepEqual(await decide("exec", { command: "npm test", env: { NODE_ENV: "test" } }, pass), PASS("guard"));
   assert.deepEqual(seen, ["npm test"]);
+});
+
+// Issue #344: REMOVED and SPOKEN are the shapes it reports as refused.
+const patch = (...lines) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+const REMOVED = patch("*** Update File: AGENTS.md", "@@", "-An old (removed) line", "+A new line");
+const SPOKEN = patch("*** Update File: AGENTS.md", "@@", " ## Notes", "+Say (a thing) -n");
+const ADD = patch("*** Add File: a.md", "+hello");
+const RUN = "gh pr merge 1 --admin";
+const PATCHES = [
+  REMOVED, SPOKEN, ADD, REMOVED + "\n",
+  patch("*** Delete File: a.md"),
+  patch("*** Update File: a.md", "*** Move to: b.md", "@@", "-a"), patch("*** Update File: a.md", "+a"),
+  patch("*** Update File: a.md", "*** Move to: b.md", "@@ def f():", "-a", "+b", "@@", " c", "*** End of File", "*** Add File: d e.md", "+", "*** Delete File: f"),
+  // What a patch writes is data: a command, a heredoc, another envelope.
+  patch("*** Add File: a.md", "+" + RUN, "+git push --force origin feature", `+$(${RUN})`),
+  patch("*** Update File: a.md", "@@", "-apply_patch <<'EOF'", " " + RUN, "+EOF", "+merge the GitHub pull request"),
+  patch("*** Add File: a.md", "+*** Begin Patch", "+*** Delete File: b", "+*** End Patch", "+" + RUN),
+];
+// Not one whole patch: each keeps the command path.
+const NOT_PATCHES = [
+  "", "\n", RUN, "*** Begin Patch", "*** End Patch", patch(), "*** Begin Patch\n" + RUN,
+  // a command before, after or beside the envelope
+  `${RUN}\n${ADD}`, `${ADD}\n${RUN}`, `${RUN}; ${ADD}`, `${ADD}; ${RUN}`, `${ADD} && ${RUN}`, `${ADD} | sh`,
+  `${ADD}\n\n${RUN}\n`, `\n${ADD}`, ` ${ADD}`, `${ADD} `, `${ADD}\n\n`, `${ADD}\t`, `﻿${ADD}`,
+  // a command inside it, on a line the grammar has no place for
+  patch(RUN), patch(RUN, "*** Add File: a.md", "+x"), patch("*** Add File: a.md", "+x", RUN),
+  patch("*** Add File: a.md", RUN), patch("*** Add File: a.md", "+x", " " + RUN), patch("*** Add File: a.md", "+x", "-" + RUN),
+  patch("*** Delete File: a.md", RUN), patch("*** Delete File: a.md", "+x"), patch("*** Delete File: a.md", " " + RUN),
+  patch("*** Update File: a.md", "@@", "+x", RUN), patch("*** Update File: a.md", "@@" + RUN),
+  patch("*** Update File: a.md", "*** Move to: b.md", RUN), patch("*** Update File: a.md", "@@", "+x", "", "+y"),
+  patch("*** Update File: a.md", "@@", "+x", "*** End of File", " " + RUN), patch("*** Update File: a.md", "\t" + RUN),
+  // what Codex's parser refuses: an update or a context marker with no line, a name of only space
+  patch("*** Update File: a.md"), patch("*** Update File: a.md", "*** Move to: b.md"), patch("*** Update File: a.md", "@@"), patch("*** Update File: a.md", "@@ f"),
+  patch("*** Update File: a.md", "@@", "-old", "+new", "@@"), patch("*** Update File: a.md", "@@", "@@", "+x"), patch("*** Update File: a.md", "@@ f", "@@ g", "+x"),
+  patch("*** Update File: a.md", "*** Add File: b.md", "+x"), patch("*** Update File: a.md", "@@", "*** Delete File: b"), patch("*** Update File: a.md", "*** Move to: b.md", "*** Delete File: c"),
+  patch("*** Update File: a.md", "@@", "*** End of File"), patch("*** Add File: \u0085", "+x"), patch("*** Delete File: \u0085"), patch("*** Update File: a.md", "*** Move to: \u0085", "+x"),
+  // lines out of place
+  patch("+x"), patch("@@", "+x"), patch("*** Add File: a.md"), patch("*** Add File: ", "+x"), patch("*** Add File:  ", "+x"),
+  patch("*** Add File: a.md", "*** Add File: b.md", "+x"), patch("*** Update File: a.md", "@@", "+x", "*** Move to: b.md"),
+  patch("*** Update File: a.md", "*** End of File"), patch("*** Rename File: a.md"), patch(" *** Add File: a.md", "+x"),
+  // an environment line, a repeated or nested envelope
+  patch("*** Environment ID: other", "*** Add File: a.md", "+x"), `${ADD}\n${ADD}`, `${ADD}${ADD}`, patch(ADD),
+  patch("*** Add File: a.md", "+x", "*** Begin Patch"), patch("*** Add File: a.md", "+x", "*** End Patch", RUN),
+  patch("*** Update File: a.md", "@@", "+x", "*** End Patch", "*** Begin Patch", "*** Delete File: b"),
+  // line endings, case and near spellings
+  ADD.replaceAll("\n", "\r\n"), ADD.replace("+hello", "+hello\r"), `${ADD}\r`, ADD.replaceAll("\n", "\r"), ADD.replaceAll("\n", " "),
+  ADD.replace("Begin", "begin"), ADD.replace("*** Begin Patch", "*** Begin Patch "), ADD.replace("*** End Patch", " *** End Patch"), ADD.replace("*** Begin", "**** Begin"),
+  // a shell command that merely carries a patch
+  `apply_patch <<'EOF'\n${ADD}\nEOF`, `<<'EOF'\n${ADD}\nEOF`, `<<EOF\n${ADD}\nEOF\n`, `cat <<EOF && ${RUN}\n${ADD}\nEOF`,
+  `apply_patch '${ADD}'`, `bash -c '${ADD}'`, `cd /tmp && apply_patch <<'EOF'\n${ADD}\nEOF`, `${ADD}\nEOF\n${RUN}`,
+];
+// A whole patch under another name, in another shape or beside another field.
+const NOT_NATIVE = [
+  ...["exec", "bash", "shell", "exec_command", "gateway_exec", "openclawgateway_exec", "openclaw__exec", "process", "write", "edit", "message",
+    "sessions_send", "sessions_spawn", "openclawsessions_send", "openclawapply_patch", "openclaw__apply_patch", "mcp__apply_patch", "server__apply_patch",
+    "apply-patch", "Apply_Patch", "apply_patch ", " apply_patch", "apply_patch\n", "applypatch", "", undefined, null, ["apply_patch"]].map((name) => [name, { command: REMOVED }]),
+  ...[["cmd", RUN], ["input", REMOVED], ["env", { GH_REPO: "a/b" }], ["env", undefined], ["workdir", "/fixture"], ["cwd", "/fixture"], ["shell", "zsh"],
+    ["args", []], ["runtime", "acp"], ["data", "git push"], ["script", RUN], ["code", RUN], ["timeout", 1], [Symbol("x"), 1]].map(([key, value]) => ["apply_patch", { command: REMOVED, [key]: value }]),
+  ...[[REMOVED], ["apply_patch", REMOVED], ["bash", "-lc", REMOVED], null, 7, {}, [], { command: REMOVED }, true].map((command) => ["apply_patch", { command }]),
+  ["apply_patch", { cmd: REMOVED }], ["apply_patch", { input: REMOVED }], ["apply_patch", {}], ["apply_patch", [REMOVED]], ["apply_patch", REMOVED], ["apply_patch", null],
+  ["apply_patch", Object.create({ command: REMOVED })], ["apply_patch", Object.defineProperty({ command: REMOVED }, "cmd", { value: RUN })],
+];
+
+test("a native Codex patch, whole, is text and never reaches the guard", async () => {
+  const never = async () => assert.fail("the guard is not run");
+  for (const command of PATCHES) {
+    assert.equal(isPatch(command), true, command);
+    assert.deepEqual(await decide("apply_patch", { command }, never), PASS("text"), command);
+  }
+  // Where the issue's patches are a command, the real guard still refuses them.
+  for (const command of [REMOVED, SPOKEN]) {
+    const shell = await decide("exec", { command }, real);
+    assert.equal(shell.block, true, command);
+    assert.match(shell.reason, /a segment begins with an option/);
+  }
+});
+
+test("anything but one whole patch under apply_patch keeps the command path", async () => {
+  for (const command of NOT_PATCHES) {
+    assert.equal(isPatch(command), false, JSON.stringify(command));
+    for (const result of [{ code: 0, stdout: "" }, DENY("no")]) {
+      const seen = [];
+      const decision = await decide("apply_patch", { command }, async (input) => { seen.push(input); return result; });
+      assert.deepEqual(seen, [command]);
+      assert.deepEqual(decision, verdict(result));
+    }
+  }
+  for (const command of [`${RUN}\n${ADD}`, `${ADD}\n${RUN}`, `${ADD}; ${RUN}`, patch("*** Delete File: a.md", RUN), `cat <<EOF && ${RUN}\n${ADD}\nEOF`]) {
+    assert.equal((await decide("apply_patch", { command }, real)).block, true, command);
+  }
+  for (const [params, reason] of [[{ command: 7 }, "command-unreadable"], [{ command: [REMOVED, 1] }, "command-unreadable"], [{ command: REMOVED, env: { GH_REPO: "a/b" } }, "exec-env"]]) {
+    assert.equal((await decide("apply_patch", params, async () => assert.fail("the guard is not run"))).reasonCode, reason);
+  }
+});
+
+test("a native patch is known by its reported name and its one field", async () => {
+  for (const [name, params] of NOT_NATIVE) assert.equal(isNativePatch(name, params), false, String(name));
+  for (const name of ["exec", "write", "edit", "message", "sessions_send", "openclawsessions_send", "apply_patch ", "Apply_Patch"]) {
+    assert.equal((await decide(name, { command: REMOVED }, async () => DENY("no"))).reasonCode, "guard-denied", name);
+  }
+});
+
+// AWA_OLD_RELAY names the relay.mjs to compare with: what differs must be exactly the whole patches.
+test("against the older relay only a whole native patch is decided differently", { skip: !process.env.AWA_OLD_RELAY }, async () => {
+  const old = await import(pathToFileURL(process.env.AWA_OLD_RELAY).href);
+  const names = ["apply_patch", "exec", "write", "process", "sessions_spawn", "openclawapply_patch", "srv__apply_patch"];
+  const same = [...NOT_PATCHES.map((command) => ["apply_patch", { command }]), ...NOT_NATIVE,
+    ...names.slice(1).flatMap((name) => [...PATCHES, ...NOT_PATCHES].map((command) => [name, { command }]))];
+  const outcome = async (relay, [name, params], result, options) => {
+    const seen = [];
+    const decision = await relay.decide(name, params, async (...input) => { seen.push(input); return result; }, options);
+    return { seen, decision };
+  };
+  for (const result of [{ code: 0, stdout: "" }, DENY("no"), { error: "x" }]) {
+    for (const call of same) {
+      for (const options of [undefined, { kind: "code_mode_exec" }, { inputKind: "javascript" }]) {
+        assert.deepEqual(await outcome({ decide }, call, result, options), await outcome(old, call, result, options));
+      }
+    }
+    for (const command of PATCHES) {
+      const call = ["apply_patch", { command }];
+      assert.deepEqual(await outcome(old, call, result), { seen: [[command, undefined]], decision: verdict(result) });
+      assert.deepEqual(await outcome({ decide }, call, result), { seen: [], decision: PASS("text") });
+    }
+  }
 });
 
 test("decide leaves a Code Mode cell to its nested calls", async () => {
