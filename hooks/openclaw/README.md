@@ -16,6 +16,23 @@ input to a running shell session that names `git` or `gh`, keys and hex bytes in
 `exec` whose own `env` sets a variable that changes git or gh (`GIT_*`, `GH_*`, `GITHUB_*`,
 `PATH`, `HOME` and the like), which the guard would not see: put those in the command.
 
+Text is not a merge where the relay knows what the whole call does (#334). A text tool is known by
+name; `openclawsessions_send`, as a Codex-harness turn reports it, is one. A code-running tool is
+not: the relay reads no JavaScript, so it knows one Kody `execute` call, compared character for
+character. Any other code, or the same code with anything added, keeps the rule above, and so does
+a content tool the relay does not know.
+
+That call saves a CMS draft and cannot publish. It goes through `mcp__kody_local_celld__execute`
+with exactly this `code`:
+
+```js
+import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})
+```
+
+Its `params` are exactly `{id, content}`, an integer and an object, which the module only passes on.
+It may also carry `idempotencyKey` and `responseLimit`, and no other parameter. A new destination is
+a reviewed change to `relay.mjs`.
+
 The guard reads the checkout from the call's absolute `workdir` (or `cwd`). The hook is not told
 the session's default directory, so a call without one is checked outside any repository: a
 command that needs the checkout, such as a push, is then refused. Give `exec` an absolute
@@ -100,6 +117,8 @@ An unset or empty `plugins.allow` is unrestricted, and the printed patch leaves 
 - An ACP child (`sessions_spawn` with `runtime: "acp"`) is an outside harness whose tool calls
   never reach this hook; only its brief is checked, and a later `sessions_send` to it is not. Its
   merges are its own client's, never this route's.
+- A code-running tool's other code is judged by its words, not by what it does. The relay does not
+  pin Kody's CMS connection, so a change to what the known content write calls is not seen.
 - A merge through GitHub's MCP tool, the REST API or a Kody `execute` is no route, and stays
   none. The relay refuses the ones it can see, which a `curl` to the API is not:
   [why the shell form is the only route](../codex/README.md#why-the-shell-form-is-the-only-route).
