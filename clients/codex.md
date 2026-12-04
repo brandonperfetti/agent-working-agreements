@@ -1,13 +1,13 @@
 # Codex (ChatGPT desktop, local shell)
 
 **Read [`../AGENT-WORKING-AGREEMENTS.md`](../AGENT-WORKING-AGREEMENTS.md) Parts A and B, then
-[`../profiles/sansfaux.md`](../profiles/sansfaux.md), then `clients/codex.md`, even if the pointer names only the core and this file.
+[`../profiles/sansfaux.md`](../profiles/sansfaux.md), then `clients/codex.md`, even if the pointer omits the profile.
 Name all three when you acknowledge reading.** This client appendix never overrides Parts A–B,
 and a rule here that contradicts one there is the rule that is wrong.
 
 **Default mode: autonomous**, where B0's guard starts; attended (B1) if the profile is unreadable.
-Before ending the turn, take the next ready, authorized step in the requested outcome, including
-approved MPD or checklist work. Hand back under A3/B2 when a consultation delivers its recommendation.
+Before ending the turn, advance ready, authorized work in scope, including MPD or checklist steps.
+For a bounded consultation, hand back when its recommendation completes the requested outcome (A3).
 
 ---
 

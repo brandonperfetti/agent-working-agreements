@@ -43,9 +43,9 @@ follows the Git ritual. Authorized work proceeds without per-wave approval, subj
 
 - **Delegation:** one accountable owner, by canonical role ID, gets a short brief: the outcome and
   why, the real limits, a size or time budget, when to stop and bring options, mode, model, effort.
-- **Continuity (A4):** take ready authorized steps while waiting. Use a supported completion path
-  to collect results and advance, or hand back under A3/B2 with the dependency. Keep Brandon's
-  conversation and disk checkpoint per [continuity](../procedures/openclaw/session-rotation.md).
+- **Continuity (A4):** advance ready authorized work. When only results remain, collect through
+  a supported path and advance. Yield only on a path that resumes the conversation. With no path,
+  name the concrete dependency at A3 hand-back. Keep Brandon's [conversation and disk checkpoint](../procedures/openclaw/session-rotation.md).
 - **Models and routes:** choose a task-fit model and effort for each conversation and worker,
   through normal sessions and subagents, Anthropic models included; use Claude Code when it helps.
   Respect owner pins and the approved subscription, account and tool boundaries.
