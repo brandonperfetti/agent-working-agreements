@@ -35,17 +35,17 @@ the agreements, `profiles/sansfaux.md` and `clients/openclaw.md`".
 | Independent reviewer | **Amos** (`reviewer`), or the assigned reviewer; where no reviewer can be seated, A4's bot-plus-merge rule applies and the PR body says so |
 | Merge | **Brandon**, by hand, into `master` or `main`, and into `develop` except a merge the profile's delegated route covers: that one is the delivery owner's, in an OpenClaw-runtime turn's Code Mode `exec`, a claude-cli turn's `mcp__openclaw__exec` or a Codex-harness turn's `gateway_exec`, once `gh pr merge --help`, run alone through the merge's own tool right before that merge, is refused with a reason carrying `awa-guard-git:` ([`../hooks/openclaw/`](../hooks/openclaw/README.md)). Printed help text, or a missing or ambiguous refusal, stops the merge and hands it to Brandon; a refusal never carries across a handoff or a tool, runtime or config change. A Codex-harness turn's native shell is never the merge tool, though it still does the turn's ordinary git work. A delivery owner whose Codex-harness turn has no `gateway_exec` may make the merge step from one of those three turns, through its named tool, which runs its own canary, re-reads the PR to confirm its head is the accepted head and its base is `develop`, and meets every route condition; where none is available, the canary fails or a route condition cannot be met, the merge goes to Brandon |
 
-The roster and route mechanics live in `~/.openclaw/workspace/docs/team-operating-model.md`.
-Brandon may instruct any staff member directly; staff bring Camina and affected colleagues up to
-date without asking again. Camina consolidates daily updates and weekly outcome and priority
-reviews; urgent material issues go through promptly. Marketing may publish within approved
-strategy, channels and boundaries; website code follows the Git ritual. Authorized work proceeds
-without per-wave approval; B2 governs spending and scope.
+Roster and routes: `~/.openclaw/workspace/docs/team-operating-model.md`. Staff act on Brandon's
+direct instructions and update Camina and affected colleagues without asking again. Camina
+consolidates daily updates and weekly outcome and priority reviews. Escalate urgent material issues
+promptly. Marketing may publish within approved strategy, channels and boundaries. Website code
+follows the Git ritual. Authorized work proceeds without per-wave approval, subject to B2.
 
 - **Delegation:** one accountable owner, by canonical role ID, gets a short brief: the outcome and
   why, the real limits, a size or time budget, when to stop and bring options, mode, model, effort.
-- **Continuity (A4):** keep the conversation Brandon is using, with its checkpoint on disk; open a
-  new topic or recover one per [continuity](../procedures/openclaw/session-rotation.md).
+- **Continuity (A4):** advance ready authorized work. When only results remain, collect through
+  a supported path and advance. Yield only on a path that resumes the conversation. With no path,
+  name the concrete dependency at A3 hand-back. Keep Brandon's [conversation and disk checkpoint](../procedures/openclaw/session-rotation.md).
 - **Models and routes:** choose a task-fit model and effort for each conversation and worker,
   through normal sessions and subagents, Anthropic models included; use Claude Code when it helps.
   Respect owner pins and the approved subscription, account and tool boundaries.
