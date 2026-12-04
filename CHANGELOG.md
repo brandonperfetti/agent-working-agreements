@@ -10,6 +10,12 @@ simply in order. A bare `(n)` after a source — "CodeRabbit on claude-skills #6
 of amendments in that batch**, not an ordinal; the two notations predate each other and neither is
 being retrofitted onto the other.
 
+- **2026-12-04 — Client adapters advance ready work (#347).** Codex advances ready checklist
+  work, and OpenClaw advances independent work and collects pending results through supported
+  routes. Intermediate updates had left approved work waiting for another prompt. Brandon
+  approved delivery on December 4.
+  [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/347).
+
 - **2026-12-01 — Procedure stops ask the restoration owner (#332).** The stop lines in the T3
   adapter, OpenClaw managed-worktrees and session-rotation, and Codex shell-hazards now ask that
   owner for the capability and keep work going, matching B2 as shipped in #329; naming an owner
