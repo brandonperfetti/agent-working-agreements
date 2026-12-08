@@ -105,8 +105,8 @@ for work with no initiative under the `_agent/` root's one-off `reviews/`.
   party consumes, started by a push or pull request before the required checks finish or with none
   required. Where that step starts from a push, the fallback runs before the push. It is the default
   for any route whose hosted coverage is unverified, and the record names it where it applied. A
-  repository's own agent documentation may narrow or replace this fallback for that repository;
-  this rule grants it that, and the record cites it where it applied (Brandon, 2026-12-07).
+  repository's own agent docs may narrow the gate this fallback runs, since A5's gate is the one
+  they name; the record cites them where that applied (Brandon, 2026-12-07).
 - **A repository slims its pre-push hook only by its own reviewed change,** after verifying that its
   supported delivery path triggers the full hosted jobs and its merge or deployment boundary enforces
   them; until then its hook and local gate stand.

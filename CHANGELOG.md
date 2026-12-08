@@ -12,7 +12,7 @@ being retrofitted onto the other.
 
 - **2026-12-07 — A project's agent docs can set its local fallback.** The full local gate
   fallback in `review-findings.md` stays the default, and a repository's own agent documentation
-  may now narrow or replace it for that repository. alchemist-ui's full check, the only run of
+  may now narrow the gate it runs, as A5 lets them. alchemist-ui's full check, the only run of
   its unit, Storybook and e2e suites, kept blocking the shared mini, so it moved to touched-only
   checks per change and a full check per release. Brandon decided on December 7.
   [alchemist-ui #125](https://github.com/brandonperfetti/alchemist-ui/pull/125).
