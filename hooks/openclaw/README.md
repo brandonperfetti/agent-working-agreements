@@ -24,7 +24,8 @@ plan's `names`, a job's `name`, `displayName` and `description`, and its payload
 or `script` still count, and a job sent as a string counts whole. In `github_publish`, the title,
 body and evidence fields are prose; `action` still counts, so its `merge` is refused. These and
 `sessions_yield` are also known under the `openclaw`, `openclaw__` and `openclaw_direct` prefixes;
-a shell or session tool under `openclaw_direct` is not, so it stays a non-shell tool. A code-running tool is
+a shell or session tool under `openclaw_direct` is not, so it stays a non-shell tool. A
+code-running tool is
 not: the relay reads no JavaScript, so it knows one Kody `execute` call, compared character for
 character. Any other code, or the same code with anything added, keeps the rule above, and so does
 a content tool the relay does not know.
