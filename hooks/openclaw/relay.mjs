@@ -29,27 +29,31 @@ export const TEXT_TOOLS = new Set([
   "update_plan", "progress_card", "sessions_yield",
 ]);
 // OpenClaw tools whose prose fields are text but whose other fields act: a scheduled job's prompt
-// and label, and a GitHub publication's title, body and evidence. Only those fields stop counting;
+// and labels, and a GitHub publication's title, body and evidence. Only those fields stop counting;
 // a job's argv, command or script and the publisher's `action` (its one merge) still count.
+// `cron` is the automations tool's other name; add and update both carry the job in `job`.
+const JOB_PROSE = { nested: ["job"], fields: ["name", "description", "displayName", "names"], payload: ["message", "text"] };
 export const PROSE_FIELDS = new Map([
-  ["automations", { nested: ["job", "patch"], fields: ["name", "description"], payload: ["message", "text"] }],
-  ["github_publish", { fields: ["title", "body", "evidence"] }],
+  ["automations", JOB_PROSE],
+  ["cron", JOB_PROSE],
+  ["github_publish", { fields: ["title", "body", "evidence", "expectedTitle", "expectedBody"] }],
 ]);
 // Tools that send input to a running shell session: OpenClaw's, and the Codex harness's twin.
 export const SESSION_TOOLS = new Set(["process", "gateway_process"]);
 // A Codex-harness turn reports an OpenClaw dynamic tool to the hook with its namespace attached
 // (`openclawgateway_exec`, measured on OpenClaw 2026.11.1; the model sees `openclaw__gateway_exec`),
 // and the bridge then calls it by its own name. Both spellings are the same shell or session tool.
-// `openclaw_direct` is the direct-catalog spelling (`openclaw_directsessions_yield`, refused calls of
-// December 2026); it is tried first, as `openclaw` is its prefix.
-const NAMESPACES = ["openclaw__", "openclaw_direct", "openclaw"];
-// Text tools a harness turn has been seen to report that way: refused calls of 2026-11-26,
-// 2026-11-28 and December 2026.
+const NAMESPACES = ["openclaw__", "openclaw"];
+// Text and prose tools reported with a namespace: refused calls of 2026-11-26, 2026-11-28 and
+// December 2026. `openclaw_direct` (`openclaw_directsessions_yield`) is read for these alone; a
+// shell or session tool under it is unmeasured, so it stays a non-shell tool.
+const DIRECT = "openclaw_direct";
 const NAMESPACED_TEXT = new Set(["sessions_yield", ...PROSE_FIELDS.keys()]);
 const CODEX_SESSIONS_SEND = "openclawsessions_send";
 export function toolOf(name) {
   if (typeof name !== "string") return name;
   if (name === CODEX_SESSIONS_SEND) return "sessions_send";
+  if (name.startsWith(DIRECT)) return NAMESPACED_TEXT.has(name.slice(DIRECT.length)) ? name.slice(DIRECT.length) : name;
   for (const prefix of NAMESPACES) {
     const rest = name.slice(prefix.length);
     if (name.startsWith(prefix) && (SHELL_TOOLS.has(rest) || SESSION_TOOLS.has(rest) || NAMESPACED_TEXT.has(rest))) return rest;

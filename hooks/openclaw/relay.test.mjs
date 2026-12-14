@@ -143,11 +143,14 @@ test("prose in a scheduled job, a yield or a publication is text; what acts stil
   const prompt = "Weekly triage: review open GitHub PRs and say which are ready to merge.";
   const run = ["gh", "pr", "mer" + "ge", "4"];
   // The weekly-triage add refused on 2026-12-11, and its namespaced and direct spellings.
-  for (const tool of ["automations", "openclawautomations", "openclaw__automations", "openclaw_directautomations"]) {
-    const add = { action: "add", job: { name: "Weekly GitHub merge triage", schedule: { kind: "cron", expr: "0 9 * * 1" }, payload: { kind: "agentTurn", message: prompt } } };
+  for (const tool of ["automations", "openclawautomations", "openclaw__automations", "openclaw_directautomations", "cron"]) {
+    const add = { action: "add", names: ["Weekly GitHub merge triage"], job: { name: "Weekly GitHub merge triage", displayName: "GitHub merge", schedule: { kind: "cron", expr: "0 9 * * 1" }, payload: { kind: "agentTurn", message: prompt } } };
     assert.deepEqual(await decide(tool, add, never), PASS("other"), tool);
-    const edit = { action: "update", id: "x", patch: { description: "GitHub merge review", payload: { kind: "systemEvent", text: prompt } } };
-    assert.deepEqual(await decide(tool, edit, never), PASS("other"), tool);
+    // OpenClaw's update reads its partial job from `job`, as add does.
+    const update = { action: "update", id: "x", job: { description: "GitHub merge review", payload: { kind: "systemEvent", text: prompt } } };
+    assert.deepEqual(await decide(tool, update, never), PASS("other"), tool);
+    // An unknown key keeps every field it carries.
+    assert.equal((await decide(tool, { action: "update", id: "x", patch: { payload: { message: prompt } } }, never)).reasonCode, "non-shell-merge", tool);
     // A job that runs something keeps the two-word rule on what it runs.
     for (const job of [
       { name: "n", payload: { kind: "command", argv: run } },
@@ -171,6 +174,14 @@ test("prose in a scheduled job, a yield or a publication is text; what acts stil
   assert.equal((await decide("other_tool", { job: { payload: { message: "GitHub merge" } } }, never)).reasonCode, "non-shell-merge");
   assert.equal((await decide("openclawautomations_v2", { job: { payload: { message: "GitHub merge" } } }, never)).reasonCode, "non-shell-merge");
   assert.deepEqual(countedArgs("automations", { job: 7, patch: null }), { job: 7, patch: null });
+  // A job sent as a string is counted whole.
+  assert.equal((await decide("automations", { action: "add", job: JSON.stringify({ payload: { message: prompt } }) }, never)).reasonCode, "non-shell-merge");
+  // Under the direct prefix only the text and prose tools are read; a shell or session tool there
+  // is unmeasured and stays a non-shell tool, so a merge it names is refused before the guard.
+  for (const tool of ["openclaw_directexec", "openclaw_directgateway_exec", "openclaw_directbash", "openclaw_directprocess", "openclaw_directsessions_send"]) {
+    assert.equal(toolOf(tool), tool);
+    assert.equal((await decide(tool, { command: run.join(" "), workdir: "/fixture" }, never)).reasonCode, "non-shell-merge", tool);
+  }
 });
 
 test("non-shell merge refusal precedes incidental command fields", async () => {
