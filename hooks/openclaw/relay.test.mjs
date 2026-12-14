@@ -15,7 +15,7 @@ assert.equal(scratchCheck.status, 0, scratchCheck.stderr || String(scratchCheck.
 const LOG_FILE = join(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-log-")), "log.jsonl");
 process.env.AWA_GUARD_GIT_LOG = LOG_FILE;
 writeFileSync(LOG_FILE, "", { mode: 0o600 });
-const { CMS_UPDATE, commandOf, decide, isContentWrite, isNativePatch, isPatch, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
+const { CMS_UPDATE, commandOf, countedArgs, decide, isContentWrite, isNativePatch, isPatch, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
 const { checkFiles, checkInspection, install, isUnset, patchFor, readList, resolveBin, DEFAULT_BIN, SOURCES } = await import("./install.mjs");
 const { default: plugin, record } = await import("./awa-guard-git.mjs");
 const PASS = (route) => ({ block: false, reasonCode: "allowed", route });
@@ -136,6 +136,41 @@ test("decide blocks a GitHub merge through a non-shell tool, and passes text too
   const plan = [{ step: "merge the GitHub PR after review", status: "pending" }];
   assert.deepEqual(await decide("update_plan", { plan }, never), PASS("text"));
   assert.deepEqual(await decide("progress_card", { steps: plan }, never), PASS("text"));
+});
+
+test("prose in a scheduled job, a yield or a publication is text; what acts still counts", async () => {
+  const never = async () => assert.fail("the guard is not run");
+  const prompt = "Weekly triage: review open GitHub PRs and say which are ready to merge.";
+  const run = ["gh", "pr", "mer" + "ge", "4"];
+  // The weekly-triage add refused on 2026-12-11, and its namespaced and direct spellings.
+  for (const tool of ["automations", "openclawautomations", "openclaw__automations", "openclaw_directautomations"]) {
+    const add = { action: "add", job: { name: "Weekly GitHub merge triage", schedule: { kind: "cron", expr: "0 9 * * 1" }, payload: { kind: "agentTurn", message: prompt } } };
+    assert.deepEqual(await decide(tool, add, never), PASS("other"), tool);
+    const edit = { action: "update", id: "x", patch: { description: "GitHub merge review", payload: { kind: "systemEvent", text: prompt } } };
+    assert.deepEqual(await decide(tool, edit, never), PASS("other"), tool);
+    // A job that runs something keeps the two-word rule on what it runs.
+    for (const job of [
+      { name: "n", payload: { kind: "command", argv: run } },
+      { name: "n", payload: { kind: "script", script: run.join(" ") } },
+      { name: "n", schedule: { kind: "stream", command: run }, payload: { kind: "agentTurn", message: "hi" } },
+    ]) assert.equal((await decide(tool, { action: "add", job }, never)).reasonCode, "non-shell-merge", `${tool} ${JSON.stringify(job)}`);
+  }
+  for (const tool of ["sessions_yield", "openclaw_directsessions_yield", "openclawsessions_yield"]) {
+    assert.deepEqual(await decide(tool, { message: "waiting on the GitHub merge check" }, never), PASS("text"), tool);
+  }
+  // The publisher's title, body and evidence are prose; its merge action is a merge.
+  const url = "https://github.com/a/b/pull/10";
+  for (const tool of ["github_publish", "openclaw_directgithub_publish"]) {
+    const edit = { action: "edit", pullRequestUrl: url, title: "Merge-safe fixture", body: "Rollback: revert the merge commit on GitHub." };
+    assert.deepEqual(await decide(tool, edit, never), PASS("other"), tool);
+    assert.equal((await decide(tool, { action: "merge", pullRequestUrl: url, expectedHeadCommit: "a".repeat(40) }, never)).reasonCode, "non-shell-merge", tool);
+    assert.equal((await decide(tool, { action: "merge", pullRequestUrl: url, body: "x" }, never)).reasonCode, "non-shell-merge", tool);
+  }
+  // Only the named tools lose their prose; Kody's execute and an unknown tool keep every field.
+  assert.equal((await decide("kody-local-celld__execute", { code: "x", title: "GitHub merge" }, never)).reasonCode, "non-shell-merge");
+  assert.equal((await decide("other_tool", { job: { payload: { message: "GitHub merge" } } }, never)).reasonCode, "non-shell-merge");
+  assert.equal((await decide("openclawautomations_v2", { job: { payload: { message: "GitHub merge" } } }, never)).reasonCode, "non-shell-merge");
+  assert.deepEqual(countedArgs("automations", { job: 7, patch: null }), { job: 7, patch: null });
 });
 
 test("non-shell merge refusal precedes incidental command fields", async () => {
@@ -898,7 +933,7 @@ test("sessions_send as a Codex-harness turn reports it is the text tool; no othe
   assert.deepEqual(await decide("openclawsessions_send", { message: PROSE }, notRun), PASS("text"));
   for (const tool of [
     "openclaw__sessions_send", "Openclawsessions_send", "openclawsessions_send2", "xopenclawsessions_send", "openclaw_directsessions_send", "openclawopenclawsessions_send",
-    "openclawwrite", "openclaw__write", "openclawmessage", "openclawsessions_spawn", "openclaw__sessions_spawn", "openclawsessions_yield", "openclawautomations", "github__write",
+    "openclawwrite", "openclaw__write", "openclawmessage", "openclawsessions_spawn", "openclaw__sessions_spawn", "openclawautomations", "github__write",
     "notion__create_page", "linear__save_comment", "bp-portfolio-production-cms__updatePosts", "mcp_call",
   ]) {
     assert.equal(await reasonFor({ text: PROSE }, tool), "non-shell-merge", tool);

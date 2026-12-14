@@ -26,23 +26,33 @@ export const SHELL_TOOLS = new Set([
 export const TEXT_TOOLS = new Set([
   "read", "write", "edit", "apply_patch", "message", "sessions_send", "sessions_spawn", "memory_write",
   "memory_search", "memory_get", "web_search", "web_fetch", "session_status", "tool_search",
-  "update_plan", "progress_card",
+  "update_plan", "progress_card", "sessions_yield",
+]);
+// OpenClaw tools whose prose fields are text but whose other fields act: a scheduled job's prompt
+// and label, and a GitHub publication's title, body and evidence. Only those fields stop counting;
+// a job's argv, command or script and the publisher's `action` (its one merge) still count.
+export const PROSE_FIELDS = new Map([
+  ["automations", { nested: ["job", "patch"], fields: ["name", "description"], payload: ["message", "text"] }],
+  ["github_publish", { fields: ["title", "body", "evidence"] }],
 ]);
 // Tools that send input to a running shell session: OpenClaw's, and the Codex harness's twin.
 export const SESSION_TOOLS = new Set(["process", "gateway_process"]);
 // A Codex-harness turn reports an OpenClaw dynamic tool to the hook with its namespace attached
 // (`openclawgateway_exec`, measured on OpenClaw 2026.11.1; the model sees `openclaw__gateway_exec`),
 // and the bridge then calls it by its own name. Both spellings are the same shell or session tool.
-const NAMESPACES = ["openclaw__", "openclaw"];
-// The one text tool a harness turn has been seen to report that way: refused calls of 2026-11-26
-// and 2026-11-28.
+// `openclaw_direct` is the direct-catalog spelling (`openclaw_directsessions_yield`, refused calls of
+// December 2026); it is tried first, as `openclaw` is its prefix.
+const NAMESPACES = ["openclaw__", "openclaw_direct", "openclaw"];
+// Text tools a harness turn has been seen to report that way: refused calls of 2026-11-26,
+// 2026-11-28 and December 2026.
+const NAMESPACED_TEXT = new Set(["sessions_yield", ...PROSE_FIELDS.keys()]);
 const CODEX_SESSIONS_SEND = "openclawsessions_send";
 export function toolOf(name) {
   if (typeof name !== "string") return name;
   if (name === CODEX_SESSIONS_SEND) return "sessions_send";
   for (const prefix of NAMESPACES) {
     const rest = name.slice(prefix.length);
-    if (name.startsWith(prefix) && (SHELL_TOOLS.has(rest) || SESSION_TOOLS.has(rest))) return rest;
+    if (name.startsWith(prefix) && (SHELL_TOOLS.has(rest) || SESSION_TOOLS.has(rest) || NAMESPACED_TEXT.has(rest))) return rest;
   }
   return name;
 }
@@ -57,6 +67,21 @@ const CMS_KEYS = new Set(["code", "params", "idempotencyKey", "responseLimit"]);
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** A tool call's parameters with its prose fields left out (PROSE_FIELDS); anything else as given. */
+export function countedArgs(toolName, args) {
+  const spec = PROSE_FIELDS.get(toolName);
+  if (!spec) return args;
+  const strip = (object, keys) => (isObject(object) ? Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key))) : object);
+  const counted = strip(args, spec.fields);
+  for (const key of spec.nested ?? []) {
+    if (!isObject(counted[key])) continue;
+    const inner = strip(counted[key], spec.fields);
+    if (spec.payload && isObject(inner.payload)) inner.payload = strip(inner.payload, spec.payload);
+    counted[key] = inner;
+  }
+  return counted;
 }
 
 /** Whether a tool call is, whole, the known content write. */
@@ -244,7 +269,7 @@ export async function decide(calledAs, params, runGuard, { kind, inputKind } = {
     // The tool's own name counts: a merge tool's parameters need not say "merge". An incidental
     // command field cannot turn a non-shell merge call into guarded shell execution.
     // In the known content write the article in `params` is data; every other parameter counts.
-    const counted = isContentWrite(toolName, args) ? { ...args, params: undefined } : args;
+    const counted = isContentWrite(toolName, args) ? { ...args, params: undefined } : countedArgs(toolName, args);
     const text = `${toolName} ${JSON.stringify(counted)}`;
     if (MERGE.test(text) && GITHUB.test(text)) {
       return block(`a GitHub merge through ${toolName}, not the shell; no API call is an equivalent route`, "non-shell-merge", "other");
