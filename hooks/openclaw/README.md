@@ -17,7 +17,15 @@ input to a running shell session that names `git` or `gh`, keys and hex bytes in
 `PATH`, `HOME` and the like), which the guard would not see: put those in the command.
 
 Text is not a merge where the relay knows what the whole call does (#334). A text tool is known by
-name; `openclawsessions_send`, as a Codex-harness turn reports it, is one. A code-running tool is
+name; `openclawsessions_send`, as a Codex-harness turn reports it, is one, and so is `sessions_yield`.
+Two OpenClaw tools carry prose beside fields that act. In `automations` (also called `cron`), the
+plan's `names`, a job's `name`, `displayName` and `description`, and its payload `message` or
+`text` are labels and a prompt for a later turn whose own calls are hooked; its `argv`, `command`
+or `script` still count, and a job sent as a string counts whole. In `github_publish`, the title,
+body and evidence fields are prose; `action` still counts, so its `merge` is refused. These and
+`sessions_yield` are also known under the `openclaw`, `openclaw__` and `openclaw_direct` prefixes;
+a shell or session tool under `openclaw_direct` is not, so it stays a non-shell tool. A
+code-running tool is
 not: the relay reads no JavaScript, so it knows one Kody `execute` call, compared character for
 character. Any other code, or the same code with anything added, keeps the rule above, and so does
 a content tool the relay does not know.
