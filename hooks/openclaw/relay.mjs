@@ -22,7 +22,7 @@ export const SHELL_TOOLS = new Set([
 // Tools whose parameters are text: a file, a patch, a message, a search or a plan (`update_plan`,
 // renamed `progress_card`, only shows its steps). A merge named in them is prose, not a call. Every
 // other tool that names GitHub and a merge (an MCP tool such as Kody's execute, a process write) is
-// blocked, but for the article in the one content write below: no API call is an equivalent route.
+// blocked, but for the text in the known content writes below: no API call is an equivalent route.
 export const TEXT_TOOLS = new Set([
   "read", "write", "edit", "apply_patch", "message", "sessions_send", "sessions_spawn", "memory_write",
   "memory_search", "memory_get", "web_search", "web_fetch", "session_status", "tool_search",
@@ -61,16 +61,27 @@ export function toolOf(name) {
   return name;
 }
 // Kody's execute runs the JavaScript it is given, so what a call does is in its code (#334). The
-// relay does not parse JavaScript: it knows one whole module, compared character for character and
-// under its caller's tool name, which saves one article's content as a draft in the production CMS.
-// The article is in `params`, which Kody hands the module as JSON. Any other code, this one with
-// anything added or changed included, keeps the two-word rule in decide.
+// relay does not parse JavaScript: it knows two whole modules, compared character for character and
+// under their caller's tool name, which save as a draft in the production CMS one article's content
+// or one project's case study (Brandon, 2026-12-19). The text is in `params`, which Kody hands the
+// module as JSON. Any other code, these with anything added or changed included, keeps the
+// two-word rule in decide.
 const CMS_TOOL = "mcp__kody_local_celld__execute";
 export const CMS_UPDATE = "import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})";
+export const CMS_PROJECT_UPDATE = "import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updateProjects({id:p.id,caseStudy:p.caseStudy,draft:true,_status:'draft',depth:0,overrideLock:false})";
+// Each known module, and the one field beside `id` that it saves.
+const CMS_WRITES = new Map([[CMS_UPDATE, "content"], [CMS_PROJECT_UPDATE, "caseStudy"]]);
 const CMS_KEYS = new Set(["code", "params", "idempotencyKey", "responseLimit"]);
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** A plain record, as JSON makes one: its prototype is Object's own, or none. */
+function isRecord(value) {
+  if (!isObject(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 /** A tool call's parameters with its prose fields left out (PROSE_FIELDS); anything else as given. */
@@ -88,15 +99,16 @@ export function countedArgs(toolName, args) {
   return counted;
 }
 
-/** Whether a tool call is, whole, the known content write. */
+/** Whether a tool call is, whole, one of the known content writes. */
 export function isContentWrite(toolName, args) {
   const { code, params, idempotencyKey, responseLimit } = args;
-  if (toolName !== CMS_TOOL || code !== CMS_UPDATE) return false;
+  const field = typeof code === "string" ? CMS_WRITES.get(code) : undefined;
+  if (toolName !== CMS_TOOL || field === undefined) return false;
   if (!Object.keys(args).every((key) => CMS_KEYS.has(key))) return false;
   if (idempotencyKey !== undefined && typeof idempotencyKey !== "string") return false;
   if (responseLimit !== undefined && !Number.isInteger(responseLimit)) return false;
-  if (!isObject(params) || Object.keys(params).length !== 2) return false;
-  return Object.hasOwn(params, "id") && Number.isInteger(params.id) && Object.hasOwn(params, "content") && isObject(params.content);
+  if (!isRecord(params) || Object.keys(params).length !== 2) return false;
+  return Object.hasOwn(params, "id") && Number.isInteger(params.id) && Object.hasOwn(params, field) && isRecord(params[field]);
 }
 
 // Codex reports its native apply_patch to the hook under that name, with the raw patch in `command`
@@ -272,7 +284,7 @@ export async function decide(calledAs, params, runGuard, { kind, inputKind } = {
   if (!SHELL_TOOLS.has(toolName) && !textTool) {
     // The tool's own name counts: a merge tool's parameters need not say "merge". An incidental
     // command field cannot turn a non-shell merge call into guarded shell execution.
-    // In the known content write the article in `params` is data; every other parameter counts.
+    // In a known content write the text in `params` is data; every other parameter counts.
     const counted = isContentWrite(toolName, args) ? { ...args, params: undefined } : countedArgs(toolName, args);
     const text = `${toolName} ${JSON.stringify(counted)}`;
     if (MERGE.test(text) && GITHUB.test(text)) {

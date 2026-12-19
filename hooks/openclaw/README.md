@@ -26,21 +26,29 @@ body and evidence fields are prose; `action` still counts, so its `merge` is ref
 `sessions_yield` are also known under the `openclaw`, `openclaw__` and `openclaw_direct` prefixes;
 a shell or session tool under `openclaw_direct` is not, so it stays a non-shell tool. A
 code-running tool is
-not: the relay reads no JavaScript, so it knows one Kody `execute` call, compared character for
+not: the relay reads no JavaScript, so it knows two Kody `execute` calls, compared character for
 character. Any other code, or the same code with anything added, keeps the rule above, and so does
 a content tool the relay does not know.
 
-That call asks the CMS to save a draft: `draft:true` is fixed in its code, and it has no publish
+Each call asks the CMS to save a draft: `draft:true` is fixed in its code, and it has no publish
 option. What the CMS does with the save, its hooks included, is the CMS's. The call goes through
-`mcp__kody_local_celld__execute` with exactly this `code`:
+`mcp__kody_local_celld__execute` with exactly one of these as its `code`. The first saves an
+article's content, and its `params` are exactly `{id, content}`:
 
 ```js
 import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})
 ```
 
-Its `params` are exactly `{id, content}`, an integer and an object, which the module only passes on.
-It may also carry `idempotencyKey` and `responseLimit`, and no other parameter. A new destination is
-a reviewed change to `relay.mjs`.
+The second saves a project's case study, also with `_status:'draft'` and no lock override fixed in
+its code, and its `params` are exactly `{id, caseStudy}` (Brandon, 2026-12-19):
+
+```js
+import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updateProjects({id:p.id,caseStudy:p.caseStudy,draft:true,_status:'draft',depth:0,overrideLock:false})
+```
+
+In both, `id` is an integer and the text an object, which the module only passes on. The call may
+also carry `idempotencyKey` and `responseLimit`, and no other parameter. A new destination is a
+reviewed change to `relay.mjs`.
 
 The guard reads the checkout from the call's absolute `workdir` (or `cwd`). The hook is not told
 the session's default directory, so a call without one is checked outside any repository: a
@@ -127,7 +135,7 @@ An unset or empty `plugins.allow` is unrestricted, and the printed patch leaves 
   never reach this hook; only its brief is checked, and a later `sessions_send` to it is not. Its
   merges are its own client's, never this route's.
 - A code-running tool's other code is judged by its words, not by what it does. The relay does not
-  pin Kody's CMS connection, so a change to what the known content write calls is not seen.
+  pin Kody's CMS connection, so a change to what a known content write calls is not seen.
 - A merge through GitHub's MCP tool, the REST API or a Kody `execute` is no route, and stays
   none. The relay refuses the ones it can see, which a `curl` to the API is not:
   [why the shell form is the only route](../codex/README.md#why-the-shell-form-is-the-only-route).
