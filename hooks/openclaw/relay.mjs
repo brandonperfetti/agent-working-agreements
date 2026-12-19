@@ -77,6 +77,13 @@ function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** A plain record, as JSON makes one: its prototype is Object's own, or none. */
+function isRecord(value) {
+  if (!isObject(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 /** A tool call's parameters with its prose fields left out (PROSE_FIELDS); anything else as given. */
 export function countedArgs(toolName, args) {
   const spec = PROSE_FIELDS.get(toolName);
@@ -100,8 +107,8 @@ export function isContentWrite(toolName, args) {
   if (!Object.keys(args).every((key) => CMS_KEYS.has(key))) return false;
   if (idempotencyKey !== undefined && typeof idempotencyKey !== "string") return false;
   if (responseLimit !== undefined && !Number.isInteger(responseLimit)) return false;
-  if (!isObject(params) || Object.keys(params).length !== 2) return false;
-  return Object.hasOwn(params, "id") && Number.isInteger(params.id) && Object.hasOwn(params, field) && isObject(params[field]);
+  if (!isRecord(params) || Object.keys(params).length !== 2) return false;
+  return Object.hasOwn(params, "id") && Number.isInteger(params.id) && Object.hasOwn(params, field) && isRecord(params[field]);
 }
 
 // Codex reports its native apply_patch to the hook under that name, with the raw patch in `command`

@@ -956,6 +956,9 @@ test("every other part of a known content write is fixed, or still counts", asyn
       { id: 12.0000001, [f]: text }, { id: Infinity, [f]: text }, JSON.parse(`{"id":12,"${f}":{},"__proto__":${JSON.stringify(text)}}`),
       JSON.parse(`{"id":12,"__proto__":{"${f}":${JSON.stringify(text)}}}`),
       Object.assign(Object.create({ [f]: text }), { id, x: PROSE }), Object.assign(Object.create({ id }), { [f]: text, x: PROSE }),
+      // Own `id` and field, but not a plain record (review of #354, 2026-12-19): JSON never makes these.
+      new (class { constructor() { Object.assign(this, given); } })(), Object.assign(Object.create({}), given), Object.assign(new Map(), given),
+      { id, [f]: new (class { constructor() { Object.assign(this, text); } })() }, { id, [f]: Object.assign(Object.create({}), text) },
     ]) {
       const call = { code: known, params };
       assert.equal(isContentWrite(KODY, call), false, JSON.stringify(params));
