@@ -848,11 +848,12 @@ const NEAR = [
   ["})", "}) "], ["})", "});"], ["})", "})\n"], ["})", "})//"], ["})", "}) "], ["})", "})\0"],
 ];
 // Each known module: its code, the field it saves beside `id`, the other module's field, where its
-// call's argument opens, a large text, and what is near its own operation and arguments.
+// call's argument opens, the tool names it is known under, a large text, and what is near its own
+// operation and arguments.
 const huge = (field) => ({ id: 12, [field]: { root: PROSE.repeat(20000) } });
 const WRITES = [
   {
-    code: CMS_CODE, params: ARTICLE, field: "content", other: "caseStudy", open: "{id:", huge: huge("content"),
+    code: CMS_CODE, params: ARTICLE, field: "content", other: "caseStudy", open: "{id:", tools: [KODY], huge: huge("content"),
     near: [
       ...CMS_NEAR,
       ["updatePosts", "deletePosts"], ["updatePosts", "createPosts"], ["updatePosts", "updateMedia"], ["updatePosts", "UpdatePosts"],
@@ -861,7 +862,7 @@ const WRITES = [
     ],
   },
   {
-    code: PROJECT_CODE, params: CASE_STUDY, field: "caseStudy", other: "content", open: "{id:", huge: huge("caseStudy"),
+    code: PROJECT_CODE, params: CASE_STUDY, field: "caseStudy", other: "content", open: "{id:", tools: [KODY], huge: huge("caseStudy"),
     near: [
       ...CMS_NEAR,
       ["updateProjects", "deleteProjects"], ["updateProjects", "createProjects"], ["updateProjects", "updatePosts"], ["updateProjects", "updatePages"],
@@ -874,7 +875,7 @@ const WRITES = [
     ],
   },
   {
-    code: DOCS_CODE, params: NOTES, field: "text", open: "{documentId:", huge: { id: NOTES.id, text: PROSE.repeat(20000) },
+    code: DOCS_CODE, params: NOTES, field: "text", open: "{documentId:", tools: [KODY, KODY_NATIVE], huge: { id: NOTES.id, text: PROSE.repeat(20000) },
     near: [
       ["google/docs", "google/drive"], ["kody:@brandonperfetti/google/docs", "kody:@a/github/merge"], ["@brandonperfetti", "@a"],
       ["{batchUpdateDocument}", "{deleteDocument as batchUpdateDocument}"], ["{batchUpdateDocument}", "{batchUpdateDocument,getDocument}"],
@@ -929,14 +930,14 @@ test("the case-study save refused on 2026-12-16 is still refused; only the known
 test("a merge in a code-running tool is blocked alone and beside, inside or around a content write", async () => {
   for (const merge of MERGES) {
     assert.equal(await reasonFor({ code: `export default async () => { ${merge} }` }), "non-shell-merge", merge);
-    for (const { code: known, params, open } of WRITES) {
+    for (const { code: known, params, open, tools } of WRITES) {
       for (const changed of [
         `${merge};${known}`, `${known};${merge}`, `${known}\n${merge}`, `${known},${merge}`, `/*${known}*/${merge}`, `${known}//\n;${merge}`,
         known.replace("export default", `${merge};export default`), known.replace("=>", `=>${merge}||`), known.replace(open, `{x:${merge},${open.slice(1)}`),
         known.replace("async(", `async(x=${merge},`),
       ]) {
         assert.notEqual(changed, known, merge);
-        assert.equal(await reasonFor({ code: changed, params }), "non-shell-merge", changed);
+        for (const tool of tools) assert.equal(await reasonFor({ code: changed, params }, tool), "non-shell-merge", changed);
       }
     }
   }
@@ -951,17 +952,18 @@ test("a merge chosen by params, or by any code but a known module, is blocked", 
   ]) {
     assert.equal(await reasonFor({ code, params }), "non-shell-merge", code);
   }
-  for (const { code: known, params: text, near } of WRITES) {
+  for (const { code: known, params: text, near, tools } of WRITES) {
     for (const [from, to] of [...near, ...NEAR]) {
       const code = known.replace(from, to);
       assert.notEqual(code, known, from);
-      assert.equal(await reasonFor({ code, params: text }), "non-shell-merge", code);
+      for (const tool of tools) assert.equal(await reasonFor({ code, params: text }, tool), "non-shell-merge", code);
     }
     // One character anywhere, removed, doubled or replaced.
     for (let i = 0; i < known.length; i++) {
       for (const replacement of ["", known[i] + known[i], "`", "("]) {
         const code = known.slice(0, i) + replacement + known.slice(i + 1);
-        if (code !== known) assert.equal(await reasonFor({ code, params: text }), "non-shell-merge", code);
+        if (code === known) continue;
+        for (const tool of tools) assert.equal(await reasonFor({ code, params: text }, tool), "non-shell-merge", code);
       }
     }
   }
@@ -1026,7 +1028,8 @@ test("the notes insert refused on 2026-12-18 is still refused; only the known mo
     assert.equal(await reasonFor({ code: readBack, params: NOTES, ...options }, tool), "non-shell-merge", tool);
     assert.deepEqual(await decide(tool, { code: DOCS_CODE, params: NOTES }, notRun), PASS("other"));
     assert.deepEqual(await decide(tool, { code: DOCS_CODE, params: NOTES, ...options }, notRun), PASS("other"));
-    assert.equal(await reasonFor({ code: DOCS_CODE, params: { id: NOTES.id, text: "" } }, tool), "allowed");
+    assert.equal(isContentWrite(tool, { code: DOCS_CODE, params: NOTES, ...options }), true, tool);
+    assert.equal(isContentWrite(tool, { code: DOCS_CODE, params: { id: NOTES.id, text: "" } }), true, tool);
   }
   // The native name is known for this module alone.
   for (const { code, params } of CMS_WRITES) assert.equal(await reasonFor({ code, params }, KODY_NATIVE), "non-shell-merge", code);
@@ -1045,7 +1048,7 @@ test("every other part of the notes insert is fixed, or still counts", async () 
     undefined, null, [], [NOTES], Object.assign([], NOTES), PROSE, {}, { id }, { text }, { ...NOTES, index: 5 }, { ...NOTES, content: LEXICAL },
     { ...NOTES, c: "github_pr_merge" }, { ...NOTES, requests: [] }, { ...NOTES, title: PROSE }, { id, content: text }, { id, caseStudy: LEXICAL },
     { id: 12, text }, { id: "", text }, { id: "a/b", text }, { id: "a b", text }, { id: "../x", text }, { id: `${id}?x=1`, text }, { id: `${id}:batchUpdate`, text },
-    { id: `https://docs.google.com/document/d/${id}`, text }, { id: [id], text }, { id: null, text }, { id: { in: [id] }, text }, { id: `${id}\n`, text },
+    { id: `https://docs.google.com/document/d/${id}`, text }, { id: [id], text }, { id: null, text }, { id: `\n${id}`, text }, { id: "\uff11", text }, { id: "a%2Fb", text }, { id: { in: [id] }, text }, { id: `${id}\n`, text },
     { id, text: LEXICAL }, { id, text: [text] }, { id, text: null }, { id, text: 7 }, { id, text: { toString: text } }, { ID: id, text }, { id, Text: text },
     { "text,id": text }, { id, "text,x": text }, { ...NOTES, toJSON: "x" }, { ...NOTES, code: DOCS_CODE },
     JSON.parse(`{"id":"${id}","__proto__":{"text":${JSON.stringify(text)}}}`),

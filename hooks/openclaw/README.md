@@ -27,13 +27,14 @@ body and evidence fields are prose; `action` still counts, so its `merge` is ref
 a shell or session tool under `openclaw_direct` is not, so it stays a non-shell tool. A
 code-running tool is
 not: the relay reads no JavaScript, so it knows three Kody `execute` calls, compared character
-for character. Any other code, or the same code with anything added, keeps the rule above, and so does
-a content tool the relay does not know.
+for character. Any other code, or the same code with anything added, keeps the rule above, and
+so does a content tool the relay does not know.
 
 The first two ask the CMS to save a draft: `draft:true` is fixed in their code, and they have no
-publish option. What the CMS does with the save, its hooks included, is the CMS's. Each goes through
-`mcp__kody_local_celld__execute` with exactly one of these as its `code`. The first saves an
-article's content, and its `params` are exactly `{id, content}`:
+publish option. What the CMS does with the save, its hooks included, is the CMS's. Each goes
+through `mcp__kody_local_celld__execute`, and is known under that name alone, with exactly one of
+these as its `code`. The first saves an article's content, and its `params` are exactly
+`{id, content}`:
 
 ```js
 import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})

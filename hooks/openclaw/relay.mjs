@@ -67,7 +67,7 @@ export function toolOf(name) {
 // one Google Doc (meeting notes, refused 2026-12-18; Brandon, 2026-12-21). The text is in `params`,
 // which Kody hands the module as JSON. Any other code, these with anything added or changed
 // included, keeps the two-word rule in decide.
-const CMS_TOOL = "mcp__kody_local_celld__execute";
+const KODY_TOOL = "mcp__kody_local_celld__execute";
 // The same Kody tool as a Code Mode cell's `MCP.kodyLocalCelld.execute` reports it (2026-12-18).
 const KODY_NATIVE = "kody-local-celld__execute";
 export const CMS_UPDATE = "import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})";
@@ -78,11 +78,11 @@ const isString = (value) => typeof value === "string";
 // Each known module: the tool names it is known under, the one field beside `id` that carries its
 // text, and what `id` and that text must be.
 const KNOWN_WRITES = new Map([
-  [CMS_UPDATE, { tools: [CMS_TOOL], field: "content", id: Number.isInteger, text: isRecord }],
-  [CMS_PROJECT_UPDATE, { tools: [CMS_TOOL], field: "caseStudy", id: Number.isInteger, text: isRecord }],
-  [DOCS_INSERT, { tools: [CMS_TOOL, KODY_NATIVE], field: "text", id: isDocId, text: isString }],
+  [CMS_UPDATE, { tools: [KODY_TOOL], field: "content", id: Number.isInteger, text: isRecord }],
+  [CMS_PROJECT_UPDATE, { tools: [KODY_TOOL], field: "caseStudy", id: Number.isInteger, text: isRecord }],
+  [DOCS_INSERT, { tools: [KODY_TOOL, KODY_NATIVE], field: "text", id: isDocId, text: isString }],
 ]);
-const CMS_KEYS = new Set(["code", "params", "idempotencyKey", "responseLimit"]);
+const WRITE_KEYS = new Set(["code", "params", "idempotencyKey", "responseLimit"]);
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -115,7 +115,7 @@ export function isContentWrite(toolName, args) {
   const { code, params, idempotencyKey, responseLimit } = args;
   const write = typeof code === "string" ? KNOWN_WRITES.get(code) : undefined;
   if (write === undefined || !write.tools.includes(toolName)) return false;
-  if (!Object.keys(args).every((key) => CMS_KEYS.has(key))) return false;
+  if (!Object.keys(args).every((key) => WRITE_KEYS.has(key))) return false;
   if (idempotencyKey !== undefined && typeof idempotencyKey !== "string") return false;
   if (responseLimit !== undefined && !Number.isInteger(responseLimit)) return false;
   if (!isRecord(params) || Object.keys(params).length !== 2) return false;
