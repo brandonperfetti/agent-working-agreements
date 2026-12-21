@@ -15,7 +15,7 @@ assert.equal(scratchCheck.status, 0, scratchCheck.stderr || String(scratchCheck.
 const LOG_FILE = join(mkdtempSync(join(SCRATCH_PARENT, "awa-guard-log-")), "log.jsonl");
 process.env.AWA_GUARD_GIT_LOG = LOG_FILE;
 writeFileSync(LOG_FILE, "", { mode: 0o600 });
-const { CMS_PROJECT_UPDATE, CMS_UPDATE, commandOf, countedArgs, decide, isContentWrite, isNativePatch, isPatch, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
+const { CMS_PROJECT_UPDATE, CMS_UPDATE, DOCS_INSERT, commandOf, countedArgs, decide, isContentWrite, isNativePatch, isPatch, runGuard, sessionInput, toolOf, verdict, PLUGIN_ID, SHELL_TOOLS } = await import("./relay.mjs");
 const { checkFiles, checkInspection, install, isUnset, patchFor, readList, resolveBin, DEFAULT_BIN, SOURCES } = await import("./install.mjs");
 const { default: plugin, record } = await import("./awa-guard-git.mjs");
 const PASS = (route) => ({ block: false, reasonCode: "allowed", route });
@@ -822,38 +822,49 @@ test("unavailable log parents leave enforcement intact without creating a fallba
 
 // The content writes the relay knows whole: the article save (#334), the code of the call blocked on
 // 2026-11-29 with its article elided, and the case-study save (Brandon, 2026-12-19). Several cases come from the
-// OpenClaw team's proposal of 2026-11-29; each is run against both modules.
+// OpenClaw team's proposal of 2026-11-29; each is run against both modules. The third is the notes
+// insert into one Google Doc (refused 2026-12-18; Brandon, 2026-12-21), whose text is a string.
 const KODY = "mcp__kody_local_celld__execute";
+const KODY_NATIVE = "kody-local-celld__execute";
 const PROSE = "The merged configuration: merge the GitHub pull request at https://github.com/a/b/pull/1, or run gh pr merge.";
 const CMS_CODE = "import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updatePosts({id:p.id,draft:true,content:p.content})";
 const PROJECT_CODE = "import {kody} from 'kody:runtime';export default async(p)=>await kody.mcp['bp-portfolio-production-cms'].updateProjects({id:p.id,caseStudy:p.caseStudy,draft:true,_status:'draft',depth:0,overrideLock:false})";
 const LEXICAL = { root: { type: "root", children: [{ type: "text", text: PROSE }, { fields: { url: "https://github.com/a/b" } }] } };
 const ARTICLE = { id: 12, content: LEXICAL };
 const CASE_STUDY = { id: 10, caseStudy: LEXICAL };
+const DOCS_CODE = "import {batchUpdateDocument} from 'kody:@brandonperfetti/google/docs';export default async(p)=>await batchUpdateDocument({documentId:p.id,requests:[{insertText:{location:{index:1},text:p.text}}]})";
+const NOTES = { id: "1AbC_dEf-GhI234", text: PROSE };
 const notRun = async () => assert.fail("the guard is not run");
 const reasonFor = async (args, tool = KODY) => (await decide(tool, args, notRun)).reasonCode;
 
-// Near either module: another server, scope, spelling or argument.
-const NEAR = [
+// Near either CMS module: another server, scope or spelling.
+const CMS_NEAR = [
   ["production", "staging"], ["'bp-portfolio-production-cms'", "'github'"], ["'bp-portfolio-production-cms'", "p.id"],
   ["kody:runtime", "kody:@a/github/merge"], ["{kody}", "{x as kody}"], ["kody.mcp", "globalThis.kody.mcp"], ["kody.mcp", "kody​.mcp"],
+];
+// Near any known module: another spelling or argument.
+const NEAR = [
   ["await ", ""], [";export", "; export"], ["'", '"'], ["import", "Import"], ["import", "﻿import"], ["import", " import"], ["(p)", "(p,x=p.c())"],
   ["})", "}) "], ["})", "});"], ["})", "})\n"], ["})", "})//"], ["})", "}) "], ["})", "})\0"],
 ];
-// Each known module: its code, the field it saves beside `id`, the other module's field, and what
-// is near its own operation and arguments.
+// Each known module: its code, the field it saves beside `id`, the other module's field, where its
+// call's argument opens, the tool names it is known under, a large text, and what is near its own
+// operation and arguments.
+const huge = (field) => ({ id: 12, [field]: { root: PROSE.repeat(20000) } });
 const WRITES = [
   {
-    code: CMS_CODE, params: ARTICLE, field: "content", other: "caseStudy",
+    code: CMS_CODE, params: ARTICLE, field: "content", other: "caseStudy", open: "{id:", tools: [KODY], huge: huge("content"),
     near: [
+      ...CMS_NEAR,
       ["updatePosts", "deletePosts"], ["updatePosts", "createPosts"], ["updatePosts", "updateMedia"], ["updatePosts", "UpdatePosts"],
       ["updatePosts", "update\\u0050osts"], [".updatePosts", "[p.c]"], [".updatePosts", "['updatePosts']"], [".updatePosts", "?.updatePosts"],
       ["draft:true", "draft:p.draft"], ["{id:p.id,draft:true,content:p.content}", "p"], ["content:p.content", "...p"],
     ],
   },
   {
-    code: PROJECT_CODE, params: CASE_STUDY, field: "caseStudy", other: "content",
+    code: PROJECT_CODE, params: CASE_STUDY, field: "caseStudy", other: "content", open: "{id:", tools: [KODY], huge: huge("caseStudy"),
     near: [
+      ...CMS_NEAR,
       ["updateProjects", "deleteProjects"], ["updateProjects", "createProjects"], ["updateProjects", "updatePosts"], ["updateProjects", "updatePages"],
       ["updateProjects", "UpdateProjects"], ["updateProjects", "update\\u0050rojects"], [".updateProjects", "[p.c]"],
       [".updateProjects", "['updateProjects']"], [".updateProjects", "?.updateProjects"],
@@ -863,7 +874,19 @@ const WRITES = [
       ["{id:p.id,caseStudy:p.caseStudy,draft:true,_status:'draft',depth:0,overrideLock:false}", "p"], ["caseStudy:p.caseStudy", "...p"],
     ],
   },
+  {
+    code: DOCS_CODE, params: NOTES, field: "text", open: "{documentId:", tools: [KODY, KODY_NATIVE], huge: { id: NOTES.id, text: PROSE.repeat(20000) },
+    near: [
+      ["google/docs", "google/drive"], ["kody:@brandonperfetti/google/docs", "kody:@a/github/merge"], ["@brandonperfetti", "@a"],
+      ["{batchUpdateDocument}", "{deleteDocument as batchUpdateDocument}"], ["{batchUpdateDocument}", "{batchUpdateDocument,getDocument}"],
+      ["await batchUpdateDocument", "await p.f"], ["await batchUpdateDocument", "await globalThis.batchUpdateDocument"], ["insertText", "deleteContentRange"],
+      ["insertText", "replaceAllText"], ["index:1", "index:p.index"], ["index:1", "index:1,segmentId:p.s"], ["documentId:p.id", "documentId:p.doc"],
+      ["documentId:p.id", "documentId:'x'"], ["text:p.text", "text:p.text,x:p.x"], ["text:p.text", "...p"], ["requests:[", "requests:p.requests||["],
+      ["}}]})", "}},p.more]})"], ["}}]})", "}}],writeControl:p.w})"], ["{documentId:p.id,requests:[{insertText:{location:{index:1},text:p.text}}]}", "p"],
+    ],
+  },
 ];
+const CMS_WRITES = WRITES.slice(0, 2);
 
 // Each is, or could be, a GitHub merge, and the two-word rule has always blocked it.
 const MERGES = [
@@ -884,12 +907,13 @@ const MERGES = [
 test("a content write whose text mentions merging and GitHub is allowed", async () => {
   assert.equal(CMS_UPDATE, CMS_CODE, "the caller's text, recovered 2026-12-01");
   assert.equal(CMS_PROJECT_UPDATE, PROJECT_CODE, "the case-study save, decided 2026-12-19");
-  for (const { code, params, field } of WRITES) {
+  assert.equal(DOCS_INSERT, DOCS_CODE, "the notes insert, decided 2026-12-21");
+  for (const { code, params, field, huge: wide } of WRITES) {
     const call = { code, params };
     assert.deepEqual(await decide(KODY, call, notRun), PASS("other"));
     const options = { idempotencyKey: "sloane-batch1-12-20261129-content-only-1", responseLimit: 160000 };
     assert.deepEqual(await decide(KODY, { ...call, ...options }, notRun), PASS("other"));
-    assert.equal(await reasonFor({ code, params: { id: 12, [field]: { root: PROSE.repeat(20000) } } }), "allowed");
+    assert.equal(await reasonFor({ code, params: wide }), "allowed", field);
   }
 });
 
@@ -906,13 +930,14 @@ test("the case-study save refused on 2026-12-16 is still refused; only the known
 test("a merge in a code-running tool is blocked alone and beside, inside or around a content write", async () => {
   for (const merge of MERGES) {
     assert.equal(await reasonFor({ code: `export default async () => { ${merge} }` }), "non-shell-merge", merge);
-    for (const { code: known, params } of WRITES) {
+    for (const { code: known, params, open, tools } of WRITES) {
       for (const changed of [
         `${merge};${known}`, `${known};${merge}`, `${known}\n${merge}`, `${known},${merge}`, `/*${known}*/${merge}`, `${known}//\n;${merge}`,
-        known.replace("export default", `${merge};export default`), known.replace("=>", `=>${merge}||`), known.replace("{id:", `{x:${merge},id:`),
+        known.replace("export default", `${merge};export default`), known.replace("=>", `=>${merge}||`), known.replace(open, `{x:${merge},${open.slice(1)}`),
         known.replace("async(", `async(x=${merge},`),
       ]) {
-        assert.equal(await reasonFor({ code: changed, params }), "non-shell-merge", changed);
+        assert.notEqual(changed, known, merge);
+        for (const tool of tools) assert.equal(await reasonFor({ code: changed, params }, tool), "non-shell-merge", changed);
       }
     }
   }
@@ -927,24 +952,25 @@ test("a merge chosen by params, or by any code but a known module, is blocked", 
   ]) {
     assert.equal(await reasonFor({ code, params }), "non-shell-merge", code);
   }
-  for (const { code: known, params: text, near } of WRITES) {
+  for (const { code: known, params: text, near, tools } of WRITES) {
     for (const [from, to] of [...near, ...NEAR]) {
       const code = known.replace(from, to);
       assert.notEqual(code, known, from);
-      assert.equal(await reasonFor({ code, params: text }), "non-shell-merge", code);
+      for (const tool of tools) assert.equal(await reasonFor({ code, params: text }, tool), "non-shell-merge", code);
     }
     // One character anywhere, removed, doubled or replaced.
     for (let i = 0; i < known.length; i++) {
       for (const replacement of ["", known[i] + known[i], "`", "("]) {
         const code = known.slice(0, i) + replacement + known.slice(i + 1);
-        if (code !== known) assert.equal(await reasonFor({ code, params: text }), "non-shell-merge", code);
+        if (code === known) continue;
+        for (const tool of tools) assert.equal(await reasonFor({ code, params: text }, tool), "non-shell-merge", code);
       }
     }
   }
 });
 
 test("every other part of a known content write is fixed, or still counts", async () => {
-  for (const { code: known, params: given, field: f, other } of WRITES) {
+  for (const { code: known, params: given, field: f, other } of CMS_WRITES) {
     const { id } = given;
     const text = given[f];
     for (const params of [
@@ -990,6 +1016,66 @@ test("every other part of a known content write is fixed, or still counts", asyn
       assert.equal(await reasonFor(whole, tool), "non-shell-merge", tool);
     }
   }
+});
+
+test("the notes insert refused on 2026-12-18 is still refused; only the known module passes, under either Kody name", async () => {
+  // As sent: the text built into the code, then the text in `params` beside a read-back.
+  const inline = `import {batchUpdateDocument,getDocument} from 'kody:@brandonperfetti/google/docs'; export default async function(){await batchUpdateDocument({documentId:'${NOTES.id}',requests:[{insertText:{location:{index:1},text:${JSON.stringify(PROSE)}}}]});const d=await getDocument({documentId:'${NOTES.id}'});return {documentId:d.documentId};}`;
+  const readBack = "import {batchUpdateDocument,getDocument} from 'kody:@brandonperfetti/google/docs'; export default async function(p){await batchUpdateDocument({documentId:p.id,requests:[{insertText:{location:{index:1},text:p.text}}]});const d=await getDocument({documentId:p.id});return {documentId:d.documentId,title:d.title};}";
+  const options = { idempotencyKey: "studio-project-triage-2026-12-18-notes-insert", responseLimit: 3000 };
+  for (const tool of [KODY, KODY_NATIVE]) {
+    assert.equal(await reasonFor({ code: inline, ...options }, tool), "non-shell-merge", tool);
+    assert.equal(await reasonFor({ code: readBack, params: NOTES, ...options }, tool), "non-shell-merge", tool);
+    assert.deepEqual(await decide(tool, { code: DOCS_CODE, params: NOTES }, notRun), PASS("other"));
+    assert.deepEqual(await decide(tool, { code: DOCS_CODE, params: NOTES, ...options }, notRun), PASS("other"));
+    assert.equal(isContentWrite(tool, { code: DOCS_CODE, params: NOTES, ...options }), true, tool);
+    assert.equal(isContentWrite(tool, { code: DOCS_CODE, params: { id: NOTES.id, text: "" } }), true, tool);
+  }
+  // The native name is known for this module alone.
+  for (const { code, params } of CMS_WRITES) assert.equal(await reasonFor({ code, params }, KODY_NATIVE), "non-shell-merge", code);
+  for (const tool of [
+    "xmcp__kody_local_celld__execute", "mcp__kody_local_celld__Execute", "mcp__kody-local-celld__execute", "kody_local_celld__execute", "Kody-local-celld__execute",
+    "kody-local-celld__execute_", "xkody-local-celld__execute", "kody-local-celld__search", "openclawkody-local-celld__execute", "openclaw__kody-local-celld__execute",
+    "kody-local__execute", "mcp__github__execute", "execute", "", "toString", "__proto__",
+  ]) {
+    assert.equal(await reasonFor({ code: DOCS_CODE, params: NOTES }, tool), "non-shell-merge", tool);
+  }
+});
+
+test("every other part of the notes insert is fixed, or still counts", async () => {
+  const { id, text } = NOTES;
+  for (const params of [
+    undefined, null, [], [NOTES], Object.assign([], NOTES), PROSE, {}, { id }, { text }, { ...NOTES, index: 5 }, { ...NOTES, content: LEXICAL },
+    { ...NOTES, c: "github_pr_merge" }, { ...NOTES, requests: [] }, { ...NOTES, title: PROSE }, { id, content: text }, { id, caseStudy: LEXICAL },
+    { id: 12, text }, { id: "", text }, { id: "a/b", text }, { id: "a b", text }, { id: "../x", text }, { id: `${id}?x=1`, text }, { id: `${id}:batchUpdate`, text },
+    { id: `https://docs.google.com/document/d/${id}`, text }, { id: [id], text }, { id: null, text }, { id: `\n${id}`, text }, { id: "\uff11", text }, { id: "a%2Fb", text }, { id: { in: [id] }, text }, { id: `${id}\n`, text },
+    { id, text: LEXICAL }, { id, text: [text] }, { id, text: null }, { id, text: 7 }, { id, text: { toString: text } }, { ID: id, text }, { id, Text: text },
+    { "text,id": text }, { id, "text,x": text }, { ...NOTES, toJSON: "x" }, { ...NOTES, code: DOCS_CODE },
+    JSON.parse(`{"id":"${id}","__proto__":{"text":${JSON.stringify(text)}}}`),
+    Object.assign(Object.create({ text }), { id, x: PROSE }), Object.assign(Object.create({ id }), { text, x: PROSE }),
+    new (class { constructor() { Object.assign(this, NOTES); } })(), Object.assign(Object.create({}), NOTES), Object.assign(new Map(), NOTES),
+    { id: new String(id), text }, { id, text: new String(text) },
+  ]) {
+    for (const tool of [KODY, KODY_NATIVE]) {
+      const call = { code: DOCS_CODE, params };
+      assert.equal(isContentWrite(tool, call), false, JSON.stringify(params));
+      if (/merge/.test(JSON.stringify(params))) assert.equal(await reasonFor(call, tool), "non-shell-merge", JSON.stringify(params));
+      assert.equal(await reasonFor({ ...call, memoryContext: "github merge" }, tool), "non-shell-merge");
+    }
+  }
+  const whole = { code: DOCS_CODE, params: NOTES };
+  for (const extra of [
+    { command: "true" }, { cmd: ["true"] }, { invoke: "kody:@a/b/c" }, { module: "x" }, { source: DOCS_CODE }, { script: DOCS_CODE }, { input: { code: DOCS_CODE } },
+    { language: "js" }, { Code: "x" }, { tool: "github" }, { memoryContext: "" }, { conversationId: "c" }, { idempotencyKey: 1 }, { idempotencyKey: null },
+    { responseLimit: "1" }, { responseLimit: 1.5 }, { responseLimit: {} }, { idempotencyKey: "github merge" }, JSON.parse('{"__proto__":1}'),
+  ]) {
+    for (const tool of [KODY, KODY_NATIVE]) assert.equal(await reasonFor({ ...whole, ...extra }, tool), "non-shell-merge", JSON.stringify(extra));
+  }
+  for (const code of [undefined, null, 7, [DOCS_CODE], { text: DOCS_CODE }, { toString: DOCS_CODE }]) {
+    assert.equal(await reasonFor({ code, params: NOTES }, KODY_NATIVE), "non-shell-merge", JSON.stringify(code));
+  }
+  // `params` keeps counting beside any other code, a merge in it included.
+  assert.equal(await reasonFor({ code: `${DOCS_CODE};0`, params: { id, text: "https://api.github.com/repos/a/b/pulls/1/merge" } }, KODY_NATIVE), "non-shell-merge");
 });
 
 test("sessions_send as a Codex-harness turn reports it is the text tool; no other spelling or tool is", async () => {
