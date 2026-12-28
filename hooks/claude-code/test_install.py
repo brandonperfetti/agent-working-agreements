@@ -163,7 +163,8 @@ class InstallTest(unittest.TestCase):
             self.assertNotIn("onFailure", entry)
         self.assertEqual(hooks["PreToolUse"][0], {"matcher": "Bash", "hooks": [
             install.hook_entry("guard_git.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
-        self.assertEqual(hooks["PreToolUse"][1], {"matcher": install.MERGE_TOOL, "hooks": [
+        # The name Claude Code 2.1.346 gave the tool in a session transcript, not the installer's own constant.
+        self.assertEqual(hooks["PreToolUse"][1], {"matcher": "mcp__t3-code__pull_request_merge", "hooks": [
             install.hook_entry("guard_merge_tool.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
         self.assertEqual(len(hooks["PreToolUse"]), 2, "the two guards are the only pre-tool hooks")
         self.assertNotIn("PostToolUse", hooks)
