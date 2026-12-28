@@ -14,10 +14,10 @@ github.com with `gh pr view` and requires the head it reads to be the `expectedH
 itself enforces on its own target. A call that asks for an auto-merge or a stack merge is refused.
 
 Its limits. T3 takes the host from its project's forge remote or, where the project has none,
-from a linked PR that matches the call; the hook sees neither. So a PR on another forge with the
-same repository name, number and head as one on github.com is read there and merged elsewhere. A
-base with a merge queue can queue the merge without `auto`, and a retarget between the read and
-the landing is not seen, as for `gh` in guard_git.py.
+from a linked PR that uniquely matches the call; the hook sees neither. So a PR on another forge
+with the same repository name, number and head as one on github.com is read there and merged
+elsewhere. A base with a merge queue can queue the merge without `auto`, and a retarget between
+the read and the landing is not seen, as for `gh` in guard_git.py.
 
 It adds no route and decides no eligibility. Every outcome but a clean pass is a denial: an input
 or an answer it cannot read, a failed or slow read, a crash (exit 2).
