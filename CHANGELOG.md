@@ -12,10 +12,10 @@ being retrofitted onto the other.
 
 - **2026-12-28 — A guard on T3's merge tool (#357).** A second Claude Code hook,
   `guard_merge_tool.py`, refuses T3's `pull_request_merge` into `develop`, `main` or `master`, and
-  any call that does not name its repository, number and full head, so the PR it reads is the one
-  merged. The Bash guard never saw that tool, and on a disposable fixture an unattended worker
-  merged into both bases with it. It adds no route, and Codex is not covered yet. Brandon decided
-  on December 28.
+  any call that does not name its repository, number and full head. The Bash guard never saw that
+  tool, and on a disposable fixture an unattended worker merged into both bases with it. It adds
+  no route; the hooks README names its limits (another forge, a merge queue), and Codex is not
+  covered yet. Brandon decided on December 28.
   [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/357).
 
 - **2026-12-07 — A project's agent docs can set its local fallback.** The full local gate

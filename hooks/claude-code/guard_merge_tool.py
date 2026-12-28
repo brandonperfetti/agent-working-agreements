@@ -9,10 +9,14 @@ is refused. A merge between feature, wave, lane or hotfix branches passes, as it
 
 T3 fills an omitted number from the thread's branch and an omitted repository from the thread's
 project, neither of which the hook can see. So a call passes only when it names its repository
-and number, runs on this machine, and gives the full head commit: the hook reads that PR with
-`gh pr view` and requires the head it reads to be the `expectedHeadSha` the tool itself enforces
-on its own target. A PR of the same number and head on another host is the documented limit, and
-so is a retarget between the read and the merge. An auto-merge and a stack merge are refused.
+and number, runs on this machine, and gives the full head commit: the hook reads that PR on
+github.com with `gh pr view` and requires the head it reads to be the `expectedHeadSha` the tool
+itself enforces on its own target. A call that asks for an auto-merge or a stack merge is refused.
+
+Its limits. T3 takes the host from its project, which the hook cannot see: a project on another
+forge whose PR has the same repository name, number and head as one on github.com is read there
+and merged elsewhere. A base with a merge queue can queue the merge without `auto`, and a retarget
+between the read and the landing is not seen, as for `gh` in guard_git.py.
 
 It adds no route and decides no eligibility. Every outcome but a clean pass is a denial: an input
 or an answer it cannot read, a failed or slow read, a crash (exit 2).
@@ -23,6 +27,7 @@ import subprocess
 import sys
 
 PROTECTED_BASES = {"develop", "main", "master"}  # as guard_git.py; test_guard_merge_tool.py holds them equal
+HOST = "github.com"  # named on every read, so gh's own host settings never choose another
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 NAME_IT = "Name the PR in full: repository as owner/name, number, and the full head commit as expectedHeadSha."
@@ -34,9 +39,9 @@ HAND_BACK = (
 
 
 def read_pr(number, repository, timeout=6):
-    """(base branch, head commit) of the PR as `gh pr view` reports them, or None when the read
+    """(base branch, head commit) of the PR on github.com as `gh pr view` reports them, or None when the read
     fails or its answer is anything but one JSON object carrying both as text."""
-    args = ["gh", "pr", "view", str(number), "--repo", repository, "--json", "baseRefName,headRefOid"]
+    args = ["gh", "pr", "view", str(number), "--repo", HOST + "/" + repository, "--json", "baseRefName,headRefOid"]
     try:
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
         if result.returncode != 0:
@@ -59,7 +64,7 @@ def decide(payload, read=read_pr):
     if not isinstance(tool_input, dict):
         return "a merge tool call whose input could not be read", HAND_BACK
     if tool_input.get("auto") not in (None, False):
-        return "an auto-merge, whose base can change before it lands", HAND_BACK
+        return "a call that asks for an auto-merge, whose base can change before it lands", HAND_BACK
     if tool_input.get("stack") not in (None, False):
         return "a stack merge, whose lower layers are not read", "Merge one layer at a time. " + NAME_IT
     if tool_input.get("environmentId") is not None:

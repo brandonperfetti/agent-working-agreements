@@ -151,7 +151,7 @@ class Live(unittest.TestCase):
         self.assertEqual((decision["hookEventName"], decision["permissionDecision"]), ("PreToolUse", "deny"))
         self.assertIn("a PR merge into master through T3's merge tool", decision["permissionDecisionReason"])
         with open(self.log) as handle:
-            self.assertEqual(handle.read().split("\n")[:-1], ["pr", "view", "3", "--repo", "o/r", "--json", "baseRefName,headRefOid"])
+            self.assertEqual(handle.read().split("\n")[:-1], ["pr", "view", "3", "--repo", "github.com/o/r", "--json", "baseRefName,headRefOid"])
 
     def test_a_feature_base_with_the_named_head_passes_in_silence(self):
         self.answers("feature/x")
