@@ -42,10 +42,12 @@ CHAINED_HOOKS = [
     "p4-changelist", "p4-prepare-changelist", "p4-post-changelist", "p4-pre-submit", "post-index-change",
 ]
 
+MERGE_TOOL = "mcp__t3-code__pull_request_merge"  # T3's merge tool, which no Bash matcher sees
 # event, matcher, script, extra fields. The command runs the copy in ~/.claude/hooks.
 # A matcher of None is an event without matchers; its group carries no matcher key.
 HOOKS = [
     ("PreToolUse", "Bash", "guard_git.py", {"timeout": 10, "onFailure": "block"}),
+    ("PreToolUse", MERGE_TOOL, "guard_merge_tool.py", {"timeout": 10, "onFailure": "block"}),
     ("SessionStart", "compact", "agreements_after_compact.py", {"timeout": 10}),
     ("Stop", None, "look_again.py", {"timeout": 30}),
     ("SessionStart", None, "store_check.py", {"timeout": 30}),

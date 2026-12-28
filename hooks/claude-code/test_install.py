@@ -133,7 +133,7 @@ class InstallTest(unittest.TestCase):
 
     def test_fresh_install_copies_and_registers(self):
         self.assertEqual(self.run_install()[0], 0)
-        for script in ("guard_git.py", "agreements_after_compact.py", "look_again.py", "store_check.py"):
+        for script in ("guard_git.py", "guard_merge_tool.py", "agreements_after_compact.py", "look_again.py", "store_check.py"):
             self.assertTrue(os.path.exists(os.path.join(self.claude, "hooks", script)))
         settings = self.read_settings()
         self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Bash")
@@ -163,7 +163,9 @@ class InstallTest(unittest.TestCase):
             self.assertNotIn("onFailure", entry)
         self.assertEqual(hooks["PreToolUse"][0], {"matcher": "Bash", "hooks": [
             install.hook_entry("guard_git.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
-        self.assertEqual(len(hooks["PreToolUse"]), 1, "the guard is the only pre-tool hook")
+        self.assertEqual(hooks["PreToolUse"][1], {"matcher": install.MERGE_TOOL, "hooks": [
+            install.hook_entry("guard_merge_tool.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
+        self.assertEqual(len(hooks["PreToolUse"]), 2, "the two guards are the only pre-tool hooks")
         self.assertNotIn("PostToolUse", hooks)
         self.assertNotIn("PostToolUseFailure", hooks)
 
@@ -254,7 +256,7 @@ class InstallTest(unittest.TestCase):
         self.write_settings({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [stale]}]}})
         self.run_install()
         hooks = self.read_settings()["hooks"]["PreToolUse"]
-        self.assertEqual([g.get("matcher") for g in hooks], ["Bash"])
+        self.assertEqual([g.get("matcher") for g in hooks], ["Bash", install.MERGE_TOOL])
         hooks_dir = os.path.join(self.claude, "hooks")
         self.assertEqual(hooks[0]["hooks"], [install.hook_entry("guard_git.py", install.HOOKS[0][3], hooks_dir)])
 

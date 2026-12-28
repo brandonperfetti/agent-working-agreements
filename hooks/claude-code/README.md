@@ -2,12 +2,13 @@
 
 User-level hooks that enforce part of the Sans Faux profile in Claude Code. They run on every
 session on the Mac they are installed on, whatever the repository. Each stops honest mistakes,
-not a determined bypass; the profile's rules still hold where a hook does not reach (MCP tools,
-other clients).
+not a determined bypass; the profile's rules still hold where a hook does not reach (other MCP
+tools, other clients).
 
 | Hook | Event | What it does |
 | --- | --- | --- |
 | `guard_git.py` | `PreToolUse`, matcher `Bash`, fails closed (Claude Code 2.1.295 or later) | Denies force-pushes, pushes to `master` or `main` (the matching refspec `:` and `--all` included), PR merges into `main` or `master` (or whose base it cannot read), PR merges into `develop` in any form but the delegated route's one (below), git or gh arguments fed through `xargs`, a commit that skips the commit-msg hook (`--no-verify`; a courtesy read of the command's words, so a shape that hides the flag from them skips the hook; the push-time scan and the read before presentation are the controls for that shape), a push with a `-c` setting or whose targets `remote.<name>.push` would choose, a push it cannot read in the state it will run in (*Push rules and limits*, below), and, best effort, a push whose commits new to the destination remote's tracking refs carry another author, a banned attribution line, or an `Agent:` declaration that is malformed or not that commit's only one (RULE ZERO). The author and message of a commit being made are [`../git/commit-msg`](../git/README.md)'s to read; the complete read is the one before a delivery is presented |
+| `guard_merge_tool.py` | `PreToolUse`, matcher `mcp__t3-code__pull_request_merge`, fails closed | Denies a merge through T3's merge tool into `develop`, `main` or `master`, one whose base it cannot read with `gh pr view`, an auto-merge and a stack merge. A merge between feature, wave, lane or hotfix branches passes. It adds no route: into `develop` the delegated `gh` form below stays the only one |
 | `agreements_after_compact.py` | `SessionStart`, matcher `compact` | Restates RULE ZERO, the mode, who merges and the agreement paths after each compaction |
 | `look_again.py` | `Stop` | Sends the agent back once when a file it read or wrote since your last prompt has changed since, naming the file, so it reads it again before it reports |
 | `store_check.py` | `SessionStart`, `Stop` | Reports new shared inventory without assigning ownership or blocking. Every client runs the explicit folder check at closeout. Run `store_check.py check` for whole-store inventory and the 5 GB per-tree limit, or `check --under <folder>` for scoped findings. `scratch <path>` exits 3 inside a store (#283, #287, #326) |
@@ -26,7 +27,7 @@ From this clone, on each Mac:
 /usr/bin/python3 ~/dev/sansfaux/agent-working-agreements/hooks/claude-code/install.py
 ```
 
-`install.py` copies the four hooks into `~/.claude/hooks/` and registers them in the `hooks`
+`install.py` copies the five hooks into `~/.claude/hooks/` and registers them in the `hooks`
 block of `~/.claude/settings.json`; it also installs the git hooks under
 [`../git`](../git/README.md). Every other setting and every other hook stays as it was;
 `settings.json` is backed up beside itself before it changes. Re-running it updates a hook
