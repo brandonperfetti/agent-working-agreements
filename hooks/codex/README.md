@@ -23,12 +23,14 @@ name its repository, number and full head. A merge between feature branches whos
 github.com with that head passes. Every other outcome, a crash included, exits 2 with a reason on
 stderr that begins `awa-guard-codex:`. It refuses that way, not with deny JSON on stdout, because
 Codex runs hooks through a login shell: a profile's banner ahead of the JSON would leave stdout
-unparsed, which Codex completes as a pass, while exit 2 blocks whatever stdout holds. The shell
-guard still answers with JSON. Its entry carries `onFailure: "block"`, so Codex 0.173.0
-or later also blocks the call on a run it counts as failed: a hook that cannot start, hangs past
-its timeout, exits with another code, or exits 0 with malformed JSON. An exit 0 whose stdout is
-not JSON at all completes as a pass whatever this field says; this hook's only exit 0 is a pass
-in silence. Codex reads that field from 0.173.0 on; an older Codex loads the entry,
+unparsed, which Codex can complete as a pass, while exit 2 with a reason on stderr blocks whatever
+stdout holds. The shell guard still answers with JSON. Its entry carries `onFailure: "block"`, so
+Codex 0.173.0 or later also blocks the call on a run it counts as failed: a hook that cannot
+start, hangs past its timeout, exits with a code other than 0 or 2, exits 2 with nothing on
+stderr, or exits 0 with stdout that begins with `{` or `[` and does not parse. An exit 0 with any
+other unparsed stdout completes as a pass whatever this field says. This hook's only exit 0 is a
+pass in silence; behind a banner that begins with `{` or `[`, that pass becomes a block. Codex
+reads that field from 0.173.0 on; an older Codex loads the entry,
 ignores the field and runs the call on those failures, as for the shell guard. The T3 side of
 this entry was reviewed against 0.174.0's source, the version installed here. The shell guard's
 entry predates the option and keeps its text, so its trust holds.

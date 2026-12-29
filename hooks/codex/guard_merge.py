@@ -5,7 +5,7 @@ In a Codex session T3's tool is named `mcp__t3_code__pull_request_merge`, and Co
 hook the call's own arguments as `tool_input` (read in Codex 0.174.0's source). The decision is
 the one Claude Code's hook makes, imported from guard_merge_tool.py beside this file, so there is
 one decision in one file. This file turns its answer into Codex's: for every outcome but a pass,
-exit 2 with a reason on stderr that begins `awa-guard-codex:`. From Codex 0.174.0 the entry's
+exit 2 with a reason on stderr that begins `awa-guard-codex:`. From Codex 0.173.0 the entry's
 `onFailure: "block"`, which the installer writes, also blocks a hook that cannot start or hangs.
 """
 import json

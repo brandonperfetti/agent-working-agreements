@@ -478,6 +478,22 @@ class Installer(unittest.TestCase):
                 for path, content in ((first, before), (second, there)):
                     self.assertEqual(install.read_bytes(path), None if content is None else content.encode())
 
+    def test_a_repeated_key_is_not_clean(self):
+        # Codex 0.174.0 rejects a hooks.json with a repeated key; Python's json keeps the last one.
+        self.run_install()
+        with open(self.hooks, encoding="utf-8") as handle:
+            content = handle.read()
+        doubled = content.replace('"onFailure": "block"', '"timeout": 30,\n          "onFailure": "block"', 1)
+        self.assertNotEqual(doubled, content)
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            handle.write(doubled)
+        for args in (("--check",), ()):
+            with self.subTest(args), self.assertRaises(SystemExit) as stop:
+                self.run_install(*args)
+            self.assertIn("duplicate key 'timeout'", str(stop.exception))
+        with open(self.hooks, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), doubled)
+
     def test_a_hooks_file_it_cannot_read_is_left_alone(self):
         for content in ("{not json", "[]", '{"hooks": []}', '{"hooks": {"PreToolUse": {}}}'):
             with self.subTest(content):

@@ -85,6 +85,17 @@ def registered(config, entry, event=EVENT, matcher=MATCHER):
             if isinstance(hook, dict) and hook.get("command") == entry["command"]]
 
 
+def no_duplicate_keys(pairs):
+    """A JSON object as a dict, or ValueError when a key repeats. Python keeps the last value;
+    Codex rejects the whole hooks.json, so a repeated key must never read as clean."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key {!r}".format(key))
+        result[key] = value
+    return result
+
+
 def same_json(value):
     """`value` as JSON text, for comparing entries as Codex reads them. Python counts 30.0 and
     True equal to 30 and 1; Codex reads `timeout` as an unsigned integer and skips the whole
@@ -160,7 +171,7 @@ def main(argv=None):
     read = read_bytes(real_path)
     if read is not None:
         try:
-            config = json.loads(read.decode("utf-8"))
+            config = json.loads(read.decode("utf-8"), object_pairs_hook=no_duplicate_keys)
         except ValueError as error:
             sys.exit("{} is not valid JSON ({}); nothing written.".format(hooks_path, error))
     if not well_formed(config):
