@@ -1,10 +1,11 @@
 #!/usr/bin/python3
-"""Install the Codex hooks: the guard (guard.py and guard_git.py) and the report-only store check.
+"""Install the Codex hooks: the shell guard, the merge tool guard and the report-only store check.
 
-Copies guard.py, ../claude-code/guard_git.py and ../claude-code/store_check.py into
-~/.codex/hooks/awa-guard/ and adds to ~/.codex/hooks.json each entry of ENTRIES (the guard under
-PreToolUse, matcher Bash; the store check at SessionStart and Stop) when no entry with exactly that command
-is there under its event and matcher. It never removes or rewrites entries. For the current command,
+Copies guard.py, guard_merge.py, ../claude-code/guard_git.py, ../claude-code/guard_merge_tool.py
+and ../claude-code/store_check.py into ~/.codex/hooks/awa-guard/ and adds to ~/.codex/hooks.json
+each entry of ENTRIES (the shell guard under PreToolUse, matcher Bash; the merge tool guard under
+PreToolUse, matcher T3's merge tool; the store check at SessionStart and Stop) when no entry with
+exactly that command is there under its event and matcher. It never removes or rewrites entries. For the current command,
 --check reports duplicates and settings that differ. Remove obsolete commands by hand. It reads hooks.json again just before it replaces
 it, and stops when the file has changed since the first read; a write that lands after that
 read and before the rename is not seen. It never edits config.toml and
@@ -29,30 +30,37 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCES = {
     "guard.py": os.path.join(HERE, "guard.py"),
+    "guard_merge.py": os.path.join(HERE, "guard_merge.py"),
     "guard_git.py": os.path.join(os.path.dirname(HERE), "claude-code", "guard_git.py"),
+    "guard_merge_tool.py": os.path.join(os.path.dirname(HERE), "claude-code", "guard_merge_tool.py"),
     "store_check.py": os.path.join(os.path.dirname(HERE), "claude-code", "store_check.py"),
 }
 FOLDER = os.path.join("hooks", "awa-guard")
 EVENT, MATCHER, SCRIPT = "PreToolUse", "Bash", "guard.py"
 HOOK_TIMEOUT = 30  # seconds; guard.py gives the guard 10 and must answer before Codex stops it
-# event, matcher (None: every tool, in a group with no matcher key), script, seconds. The guard is
-# first and each entry is only ever appended, so an entry already trusted keeps its place and text.
+MERGE_TOOL = "mcp__t3_code__pull_request_merge"  # T3's merge tool as Codex names it; no regex characters, so matched exactly
+REPORT_ONLY = {"store_check.py"}  # what only reports never denies
+# event, matcher (None: every tool, in a group with no matcher key), script, seconds, extra fields.
+# Each entry is only ever appended, so an entry already trusted keeps its place and text. The
+# merge tool guard's entry blocks when the hook itself fails; the shell guard's predates that
+# option and keeps its text, so its trust holds.
 ENTRIES = [
-    (EVENT, MATCHER, SCRIPT, HOOK_TIMEOUT),
-    ("SessionStart", None, "store_check.py", 30),
-    ("Stop", None, "store_check.py", 30),
+    (EVENT, MATCHER, SCRIPT, HOOK_TIMEOUT, {}),
+    ("SessionStart", None, "store_check.py", 30, {}),
+    ("Stop", None, "store_check.py", 30, {}),
+    (EVENT, MERGE_TOOL, "guard_merge.py", HOOK_TIMEOUT, {"onFailure": "block"}),
 ]
 
 
-def hook_entry(codex_dir=None, script=SCRIPT, timeout=HOOK_TIMEOUT):
+def hook_entry(codex_dir=None, script=SCRIPT, timeout=HOOK_TIMEOUT, extra=None):
     """One hooks.json entry; codex_dir is given only for a Codex home other than ~/.codex."""
     if codex_dir is None:
         command = '/usr/bin/python3 -I "$HOME/.codex/{}/{}"'.format(FOLDER, script)
     else:
         command = "/usr/bin/python3 -I {}".format(shlex.quote(os.path.join(os.path.abspath(codex_dir), FOLDER, script)))
-    if script != SCRIPT:  # a missing script exits 2, which is a denial: what only reports never denies
+    if script in REPORT_ONLY:  # a missing script exits 2, which is a denial: what only reports never denies
         command += " || true"
-    return {"type": "command", "command": command, "timeout": timeout}
+    return dict({"type": "command", "command": command, "timeout": timeout}, **(extra or {}))
 
 
 def well_formed(config):
@@ -81,8 +89,8 @@ def merge_hook(config, codex_dir=None):
     """Return hooks.json's content with each entry of ENTRIES added, or `config` itself when every
     one is already there. Add-only: no entry is ever removed, moved or rewritten."""
     merged = copy.deepcopy(config)
-    for event, matcher, script, timeout in ENTRIES:
-        entry = hook_entry(codex_dir, script, timeout)
+    for event, matcher, script, timeout, extra in ENTRIES:
+        entry = hook_entry(codex_dir, script, timeout, extra)
         if registered(merged, entry, event, matcher):
             continue
         groups = merged.setdefault("hooks", {}).setdefault(event, [])
@@ -156,8 +164,8 @@ def main(argv=None):
     # An entry with our command but other settings (a timeout from another version, a second
     # copy) is reported and left for its owner: this installer adds, and changes nothing.
     altered = []
-    for event, matcher, script, timeout in ENTRIES:
-        wanted = hook_entry(home, script, timeout)
+    for event, matcher, script, timeout, extra in ENTRIES:
+        wanted = hook_entry(home, script, timeout, extra)
         if registered(config, wanted, event, matcher) not in ([], [wanted]):
             altered.append((event, script, wanted))
 
@@ -192,9 +200,9 @@ def main(argv=None):
                          lambda: os.path.realpath(hooks_path) == real_path and read_bytes(real_path) == read)
         except RuntimeError:
             sys.exit("{} changed while installing; nothing written to it. Run the installer again.".format(hooks_path))
-    print("Installed. Codex skips each hook until you trust it: run /hooks in the Codex CLI, trust the")
-    print("guard and the store check's two entries, then")
-    print("check that `gh pr merge --help` is refused with `awa-guard-codex:` in a new session.")
+    print("Installed. Codex skips each hook until you trust it: run /hooks in the Codex CLI and trust each")
+    print("new entry. Then, in a new session, check that `gh pr merge --help` is refused with `awa-guard-codex:`,")
+    print("and that the merge tool canary in hooks/codex/README.md is too.")
     return 0
 
 

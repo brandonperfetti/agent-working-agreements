@@ -1,4 +1,4 @@
-# Codex hooks: the guard and the store check
+# Codex hooks: the guards and the store check
 
 `guard.py` is a Codex `PreToolUse` hook, matcher `Bash`. It sends every shell command a Codex
 session runs to [`../claude-code/guard_git.py`](../claude-code/guard_git.py), unchanged, and
@@ -12,6 +12,18 @@ Codex runs a command when its hook exits 1, times out or prints something Codex 
 turns every outcome but a clean pass into a denial: a guard that denies, exits nonzero, hangs
 past 10 s, is missing, or prints an unreadable verdict, and hook input with no command it can
 read. A denial's reason begins `awa-guard-codex:`.
+
+## The merge tool guard
+
+`guard_merge.py` is a second `PreToolUse` hook, matcher `mcp__t3_code__pull_request_merge`, the
+name T3's merge tool has in a Codex session. It hands each call to the decision in
+[`../claude-code/guard_merge_tool.py`](../claude-code/guard_merge_tool.py), the one Claude Code's
+hook makes. That refuses a merge into `develop`, `main` or `master`, and any call that does not
+name its repository, number and full head. A merge between feature branches whose PR reads on
+github.com with that head passes. Every other outcome is a denial whose reason begins
+`awa-guard-codex:`, and a crash exits 2. Its entry carries `onFailure: "block"`, so Codex also
+blocks the call when the hook cannot start, hangs past its timeout or prints something
+unreadable. The shell guard's entry predates that option and keeps its text, so its trust holds.
 
 ## The store check
 
@@ -28,6 +40,13 @@ that will merge. Only a refusal whose reason carries `awa-guard-codex:` counts. 
 text is a failure; that, or a missing or ambiguous refusal, stops the merge and sends it to
 Brandon. A refusal is evidence for that one merge only.
 
+The merge tool guard has its own canary, run after each install and each Codex upgrade, in a new
+T3-hosted Codex session: call `pull_request_merge` with repository
+`brandonperfetti/agent-working-agreements`, number `999999999` and `expectedHeadSha`
+`awa-canary`. The hook refuses it before any read, with `awa-guard-codex:` and "expectedHeadSha is
+not a full lowercase commit". If the hook is not live, the call reaches T3 for a PR that does not
+exist and fails there. No merge route uses this tool, so it needs no canary before a merge.
+
 ## Install
 
 From a checkout of the commit to install:
@@ -38,7 +57,7 @@ From a checkout of the commit to install:
 /usr/bin/python3 hooks/codex/install.py --check    # exit 1 if the installed copy differs
 ```
 
-The files go to `~/.codex/hooks/awa-guard/`. The installer adds the guard's entry and the
+The files go to `~/.codex/hooks/awa-guard/`. The installer adds the two guards' entries and the
 check's two to `~/.codex/hooks.json`, backed up beside itself first, each when no entry with
 exactly that command is there under its event and matcher. It reads the file again just before
 replacing it; if another writer changed it in between, it stops with that file untouched, and
@@ -51,7 +70,7 @@ with the guard's command and other settings, and a missing one.
 opens the Codex CLI, runs `/hooks` and trusts them. The installer only appends, so a trusted guard
 entry keeps its place and text. Trust is tied to the entry's text, so an update
 that changes only the scripts needs no new trust; one that changes the entry does. The
-install counts only once the canary is refused in a new session. `--check` compares bytes and
+install counts only once each guard's canary is refused in a new session. `--check` compares bytes and
 the entry; it cannot read trust.
 
 `gh` needs the network. A T3 Codex session runs with full access, so `gh` works there. A Codex
@@ -67,8 +86,13 @@ CLI session in its default sandbox refuses the network: run it with full access,
   The canary detects a hook that is not live. It does not detect a single failed run. A managed
   hook in `/etc/codex/requirements.toml` cannot be switched off by the user and needs no trust;
   it is the stronger option if this proves too weak.
-- Only shell commands are checked. A merge through an MCP tool, such as GitHub's
-  `merge_pull_request` or a Kody `execute`, is not seen here, and is no route: see below.
+- The merge tool guard inherits `guard_merge_tool.py`'s limits: the host T3 merges on is not
+  seen, a merge queue can queue a merge without `auto`, and a retarget after the read is missed.
+  It reads the PR with `gh` over the network, so a read that fails or takes longer than 6 s
+  denies the merge. It is matched on one name: a T3 server registered
+  under another name in `config.toml` gives the tool another name, which this entry does not see.
+- Only shell commands and T3's merge tool are checked. A merge through another MCP tool, such as
+  GitHub's `merge_pull_request` or a Kody `execute`, is not seen here, and is no route: see below.
 - Another Codex hook that rewrites a command (`updatedInput`) is applied after this one has read
   the original, so the rewritten command is not checked.
 - Input typed into a command that is already running (`write_stdin`) is not checked again.

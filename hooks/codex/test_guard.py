@@ -242,8 +242,14 @@ class RouteForm(unittest.TestCase):
 
 def store(event, home):
     """The store check's entry under one event."""
-    (script, timeout), = [(s, t) for e, _, s, t in install.ENTRIES if e == event and s == "store_check.py"]
+    (script, timeout), = [(s, t) for e, _, s, t, _x in install.ENTRIES if e == event and s == "store_check.py"]
     return install.hook_entry(home, script, timeout)
+
+
+def merge_group(home):
+    """The merge tool guard's group, as the installer adds it."""
+    (script, timeout, extra), = [(s, t, x) for _e, m, s, t, x in install.ENTRIES if m == install.MERGE_TOOL]
+    return {"matcher": install.MERGE_TOOL, "hooks": [install.hook_entry(home, script, timeout, extra)]}
 
 
 class Installer(unittest.TestCase):
@@ -270,13 +276,19 @@ class Installer(unittest.TestCase):
         for name, source in install.SOURCES.items():
             with open(source, "rb") as a, open(os.path.join(self.home, install.FOLDER, name), "rb") as b:
                 self.assertEqual(a.read(), b.read())
-        group, = self.read()["hooks"]["PreToolUse"]
+        group, merge = self.read()["hooks"]["PreToolUse"]
         for event in ("SessionStart", "Stop"):
             self.assertEqual(self.read()["hooks"][event], [{"hooks": [store(event, self.home)]}])
         self.assertEqual(group["matcher"], "Bash")
         hook, = group["hooks"]
         self.assertEqual((hook["type"], hook["timeout"]), ("command", 30))
+        self.assertNotIn("onFailure", hook)  # the trusted shell entry keeps its text
         self.assertGreater(hook["timeout"], guard.TIMEOUT)
+        self.assertEqual(merge["matcher"], "mcp__t3_code__pull_request_merge")
+        hook, = merge["hooks"]
+        self.assertEqual((hook["type"], hook["timeout"], hook["onFailure"]), ("command", 30, "block"))
+        self.assertNotIn("|| true", hook["command"])  # a crash in the merge tool hook denies
+        self.assertTrue(hook["command"].endswith("guard_merge.py"))
         self.assertEqual(self.run_install("--check")[0], 0)
         self.assertEqual(self.run_install(), (0, "Already installed.\n"))
 
@@ -310,6 +322,7 @@ class Installer(unittest.TestCase):
         expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the existing guard group
         expected["hooks"]["SessionStart"] = [{"hooks": [store("SessionStart", self.home)]}]
         expected["hooks"]["Stop"][0]["hooks"].append(store("Stop", self.home))
+        expected["hooks"]["PreToolUse"].append(merge_group(self.home))  # a new group, after every other
         self.assertEqual(after, expected)
         self.assertEqual(len([name for name in os.listdir(self.home) if name.startswith("hooks.json.bak-")]), 1)
         self.assertEqual(self.run_install("--check")[0], 0)
@@ -324,7 +337,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 1)
         self.run_install()
         after = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(after, before)
+        self.assertEqual(after, before + [merge_group(self.home)])
         self.assertNotIn("|| true", before[0]["hooks"][0]["command"])
         self.assertEqual(self.run_install(), (0, "Already installed.\n"))
 
@@ -379,7 +392,8 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 1)
         self.assertEqual(self.run_install()[0], 0)
         groups = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]}])
+        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]},
+                                  merge_group(self.home)])
         self.assertEqual(self.read()["hooks"]["Stop"], [{"hooks": [ours, store("Stop", self.home)]}])
 
     def test_a_changed_byte_is_drift(self):
