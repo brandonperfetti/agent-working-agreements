@@ -3,7 +3,8 @@
 `guard.py` is a Codex `PreToolUse` hook, matcher `Bash`. It sends every shell command a Codex
 session runs to [`../claude-code/guard_git.py`](../claude-code/guard_git.py), unchanged, and
 denies the command unless the guard passes it. It covers the Codex CLI and a T3-hosted Codex
-session, which run the same binary against the same `~/.codex`. The guard owns the rules:
+session, which read the same `~/.codex` but can run different Codex versions (below). The guard
+owns the rules:
 force-pushes, release-branch pushes, RULE ZERO, and PR merges into a protected base other than
 the delegated route's one form. This file only carries the command and reads the verdict.
 
@@ -86,13 +87,15 @@ exactly that command is there under its event and matcher. It reads the file aga
 replacing it; if another writer changed it in between, it stops with that file untouched, and
 you run it again. The check is best effort: a write that lands after that read and before the
 rename is not seen. It never removes or rewrites an entry, and it never edits `config.toml`. If
-a later version writes a different entry, remove the old one by hand: `--check` reports an entry
-with the guard's command and other settings, and a missing one.
+a later version writes a different entry, the old one stays: disable it in `/hooks` rather than
+deleting it, then check the new entry is trusted and run its canary again. `--check` reports an
+entry with the guard's command and other settings, and a missing one.
 
 **Codex skips each hook until its user trusts it.** After an install that adds entries, Brandon
 opens the Codex CLI, runs `/hooks` and trusts them. The installer only appends, so a trusted guard
-entry keeps its place and text. Trust is tied to the entry's text, so an update
-that changes only the scripts needs no new trust; one that changes the entry does. The
+entry keeps its place and text. Trust is tied to the entry's text and its position in the file,
+so an update that changes only the scripts needs no new trust; one that changes or moves the
+entry does. The
 install counts only once each guard's canary is refused in a new session. `--check` compares bytes
 and the entries, and refuses a file Codex would not load: a `timeout` on a `command` or
 `mcp_tool` hook, under an event Codex reads, that is not a whole number from 0 to 2^63−1
@@ -125,8 +128,9 @@ CLI session in its default sandbox refuses the network: run it with full access,
   Codex shortens to fit 128 characters. It sees what Codex's model calls, directly, after a tool
   search or from Code Mode; an MCP call the app-server's client makes itself is not a model
   call and reaches no hook.
-- Only shell commands and T3's merge tool are checked. A merge through another MCP tool, such as
-  GitHub's `merge_pull_request` or a Kody `execute`, is not seen here, and is no route: see below.
+- Only shell commands and MCP tools named `pull_request_merge`, T3's included, are checked. A
+  merge through a tool of another name, such as GitHub's `merge_pull_request` or a Kody
+  `execute`, is not seen here, and is no route: see below.
 - Another Codex hook that rewrites a call (`updatedInput`) is applied after these have read the
   original, so a rewritten command, or rewritten merge tool arguments, is not checked. A hook
   matching either tool must leave its input as it is.
