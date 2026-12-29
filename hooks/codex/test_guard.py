@@ -481,7 +481,7 @@ class Installer(unittest.TestCase):
         # Codex reads `timeout` as an unsigned integer and skips the whole hooks.json when one does
         # not parse. Python counts 30.0 and true equal to 30 and 1. Ours or another's, it is not clean.
         for where in ("ours", "another"):
-            for timeout in (30.0, True, -1, "30"):
+            for timeout in (30.0, True, -1, "30", 2 ** 63, 2 ** 64):
                 with self.subTest(where=where, timeout=timeout):
                     shutil.rmtree(self.home)
                     os.makedirs(self.home)
@@ -502,9 +502,20 @@ class Installer(unittest.TestCase):
                     with open(self.hooks, encoding="utf-8") as handle:
                         self.assertEqual(handle.read(), content)
         config["hooks"]["PostToolUse"][0]["hooks"][0]["timeout"] = None  # null reads as unset
+        config["hooks"]["PostToolUse"].append({"hooks": [{"type": "command", "command": "y", "timeout": 2 ** 63 - 1}]})
+        # Codex reads no timeout on a prompt or agent handler, nor under an event it does not know.
+        config["hooks"]["Stop"][0]["hooks"].append({"type": "prompt", "prompt": "Review", "timeout": 30.0})
+        config["hooks"]["Stop"][0]["hooks"].append({"type": "agent", "timeout": True})
+        config["hooks"]["NotAnEvent"] = [{"hooks": [{"type": "command", "command": "x", "timeout": 30.0}]}]
         with open(self.hooks, "w", encoding="utf-8") as handle:
             json.dump(config, handle)
         self.assertEqual(self.run_install("--check")[0], 0)
+        config["hooks"]["PreToolUse"].append({"matcher": "x", "hooks": [
+            {"type": "mcp_tool", "server": "s", "tool": "t", "timeout": 30.0}]})  # an mcp_tool's is read
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        with self.assertRaises(SystemExit):
+            self.run_install("--check")
 
     def test_a_repeated_key_is_not_clean(self):
         # Codex 0.174.0 rejects a hooks.json with a repeated key; Python's json keeps the last one.

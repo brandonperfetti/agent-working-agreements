@@ -85,16 +85,32 @@ def registered(config, entry, event=EVENT, matcher=MATCHER):
             if isinstance(hook, dict) and hook.get("command") == entry["command"]]
 
 
+CODEX_EVENTS = {  # the events Codex 0.174.0 reads (protocol/src/hooks.rs, HookEventsToml)
+    "PreModelRequest", "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse",
+    "PreCompact", "PostCompact", "SessionStart", "SessionEnd", "UserPromptSubmit",
+    "SubagentStart", "SubagentStop", "Stop", "Interrupt",
+}
+TIMED_HANDLERS = {"command", "mcp_tool"}  # the handler types that carry a `timeout`; prompt and agent ignore it
+# Codex reads `timeout` as a u64, and one above the signed 64-bit range panicked while building the
+# hook's identity (measured on 0.174.0 by round 5's reviewer), so the largest safe value is 2**63 - 1.
+MAX_TIMEOUT = 2 ** 63 - 1
+
+
 def bad_timeouts(config):
-    """Every hook in the file, ours or not, whose `timeout` Codex cannot read: it reads one as an
-    unsigned integer and skips the whole hooks.json when any does not parse (0.174.0). This is
-    the one field checked across the file; the canary is the proof the hooks load."""
+    """Every hook in the file, ours or not, whose `timeout` Codex cannot read: under an event it
+    reads, a `command` or `mcp_tool` handler's timeout is an unsigned integer, and one that does
+    not parse makes it skip the whole hooks.json (0.174.0). This is the one field checked across
+    the file; the canary is the proof the hooks load."""
     found = []
     for event, groups in config.get("hooks", {}).items():
+        if event not in CODEX_EVENTS:
+            continue
         for g, group in enumerate(groups):
             for h, hook in enumerate(group.get("hooks", [])):
-                timeout = hook.get("timeout") if isinstance(hook, dict) else None
-                if timeout is not None and (type(timeout) is not int or timeout < 0):
+                if not isinstance(hook, dict) or hook.get("type") not in TIMED_HANDLERS:
+                    continue
+                timeout = hook.get("timeout")
+                if timeout is not None and (type(timeout) is not int or not 0 <= timeout <= MAX_TIMEOUT):
                     found.append("{} group {} hook {} has timeout {}".format(event, g, h, json.dumps(timeout)))
     return found
 

@@ -24,13 +24,15 @@ github.com with that head passes. Every other outcome, a crash included, exits 2
 stderr that begins `awa-guard-codex:`. It refuses that way, not with deny JSON on stdout, because
 Codex runs hooks through a login shell: a profile's banner ahead of the JSON would leave stdout
 unparsed, which Codex can complete as a pass, while exit 2 with a reason on stderr blocks whatever
-stdout holds. The shell guard still answers with JSON. Its entry carries `onFailure: "block"`, so
-Codex 0.173.0 or later also blocks the call on a run it counts as failed: a hook that cannot
+stdout holds. The shell guard still answers with JSON. The merge tool entry carries
+`onFailure: "block"`, so Codex 0.173.0 or later also blocks the call on a run it counts as
+failed: a hook that cannot
 start, hangs past its timeout, exits with a code other than 0 or 2, exits 2 with nothing on
 stderr, or exits 0 with trimmed stdout that Codex cannot accept as `PreToolUse` output: text that
 begins with `{` or `[` and does not parse, or output that parses with a value Codex does not
-support. An exit 0 with any other stdout completes as a pass whatever this field says. This
-hook's only exit 0 is a pass in silence. Codex reads that field from 0.173.0 on; an older Codex
+support. An exit 0 with empty stdout, or plain text Codex ignores, completes as a pass whatever
+this field says; valid deny JSON on exit 0 still blocks. This hook's only exit 0 is a pass in
+silence. Codex reads that field from 0.173.0 on; an older Codex
 loads the entry, ignores the field and runs the call on those failures, as for the shell guard.
 The T3 side of this entry was reviewed against 0.174.0's source, the version installed here. The
 shell guard's entry predates the option and keeps its text, so its trust holds.
@@ -81,8 +83,11 @@ opens the Codex CLI, runs `/hooks` and trusts them. The installer only appends, 
 entry keeps its place and text. Trust is tied to the entry's text, so an update
 that changes only the scripts needs no new trust; one that changes the entry does. The
 install counts only once each guard's canary is refused in a new session. `--check` compares bytes
-and the entries, and refuses a file Codex would skip whole for a repeated key or a `timeout` that
-is not a whole number, in any hook. It checks nothing else of others' hooks and cannot read trust.
+and the entries, and refuses a file Codex would not load: a `timeout` on a `command` or
+`mcp_tool` hook, under an event Codex reads, that is not a whole number from 0 to 2^63−1. It
+also refuses a repeated key anywhere in the file, even where Codex accepts one, because a
+rewrite would keep only one of them. It checks nothing else of others' hooks and cannot read
+trust.
 
 `gh` needs the network. A T3 Codex session runs with full access, so `gh` works there. A Codex
 CLI session in its default sandbox refuses the network: run it with full access, or approve the
