@@ -133,7 +133,7 @@ class InstallTest(unittest.TestCase):
 
     def test_fresh_install_copies_and_registers(self):
         self.assertEqual(self.run_install()[0], 0)
-        for script in ("guard_git.py", "agreements_after_compact.py", "look_again.py", "store_check.py"):
+        for script in ("guard_git.py", "guard_merge_tool.py", "agreements_after_compact.py", "look_again.py", "store_check.py"):
             self.assertTrue(os.path.exists(os.path.join(self.claude, "hooks", script)))
         settings = self.read_settings()
         self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Bash")
@@ -163,9 +163,32 @@ class InstallTest(unittest.TestCase):
             self.assertNotIn("onFailure", entry)
         self.assertEqual(hooks["PreToolUse"][0], {"matcher": "Bash", "hooks": [
             install.hook_entry("guard_git.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
-        self.assertEqual(len(hooks["PreToolUse"]), 1, "the guard is the only pre-tool hook")
+        # The name Claude Code 2.1.346 gave the tool in a session transcript, not the installer's own constant.
+        self.assertEqual(hooks["PreToolUse"][1], {"matcher": "mcp__t3-code__pull_request_merge", "hooks": [
+            install.hook_entry("guard_merge_tool.py", {"timeout": 10, "onFailure": "block"}, os.path.join(self.claude, "hooks"))]})
+        self.assertEqual(len(hooks["PreToolUse"]), 2, "the two guards are the only pre-tool hooks")
         self.assertNotIn("PostToolUse", hooks)
         self.assertNotIn("PostToolUseFailure", hooks)
+
+    def test_the_registered_merge_tool_command_denies_a_protected_base(self):
+        # The command as settings.json carries it, run as Claude Code runs it: a shell, stdin, stdout.
+        self.run_install()
+        (group,) = [g for g in self.read_settings()["hooks"]["PreToolUse"] if g.get("matcher") == "mcp__t3-code__pull_request_merge"]
+        (entry,) = group["hooks"]
+        stubs = os.path.join(self.tmp.name, "stubs")
+        os.makedirs(stubs)
+        head = "a" * 40
+        with open(os.path.join(stubs, "gh"), "w") as handle:
+            handle.write("#!/bin/sh\ncat <<'EOF'\n{}\nEOF\n".format(json.dumps({"baseRefName": "master", "headRefOid": head})))
+        os.chmod(os.path.join(stubs, "gh"), 0o755)
+        call = json.dumps({"tool_name": "mcp__t3-code__pull_request_merge",
+                           "tool_input": {"repository": "o/r", "number": 3, "expectedHeadSha": head}})
+        result = subprocess.run(entry["command"], shell=True, input=call, capture_output=True, text=True, timeout=30,
+                                env=dict(os.environ, PATH=stubs + os.pathsep + "/usr/bin:/bin"))
+        self.assertEqual(result.returncode, 0)
+        decision = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("into master", decision["permissionDecisionReason"])
 
     def test_a_store_check_that_is_missing_or_broken_denies_nothing(self):
         self.run_install()
@@ -254,7 +277,7 @@ class InstallTest(unittest.TestCase):
         self.write_settings({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [stale]}]}})
         self.run_install()
         hooks = self.read_settings()["hooks"]["PreToolUse"]
-        self.assertEqual([g.get("matcher") for g in hooks], ["Bash"])
+        self.assertEqual([g.get("matcher") for g in hooks], ["Bash", install.MERGE_TOOL])
         hooks_dir = os.path.join(self.claude, "hooks")
         self.assertEqual(hooks[0]["hooks"], [install.hook_entry("guard_git.py", install.HOOKS[0][3], hooks_dir)])
 
