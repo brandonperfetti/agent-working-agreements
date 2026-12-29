@@ -72,16 +72,21 @@ class Decide(unittest.TestCase):
         reason = guard_merge.decide(payload(CANARY), check=lambda p: guard_merge_tool.decide(p, read=no_read))
         self.assertIn("expectedHeadSha is not a full lowercase commit", reason)
 
-    def test_only_none_is_a_pass_when_the_decision_is_printed(self):
+    def test_only_none_is_a_pass(self):
         for reason in ("", "x"):
             with self.subTest(reason), unittest.mock.patch.object(guard_merge, "decide", return_value=reason), \
                     unittest.mock.patch.object(sys, "stdin", io.StringIO("{}")):
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out):
-                    guard_merge.main()
-                decision = json.loads(out.getvalue())["hookSpecificOutput"]
-                self.assertEqual((decision["hookEventName"], decision["permissionDecision"]), ("PreToolUse", "deny"))
-                self.assertTrue(decision["permissionDecisionReason"].startswith("awa-guard-codex: " + (reason or "denied")))
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(guard_merge.main(), 2)
+                self.assertEqual(out.getvalue(), "")
+                self.assertTrue(err.getvalue().startswith("awa-guard-codex: " + (reason or "denied")))
+        with unittest.mock.patch.object(guard_merge, "decide", return_value=None), \
+                unittest.mock.patch.object(sys, "stdin", io.StringIO("{}")):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(guard_merge.main(), 0)
+            self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
 
 
 class Installed(unittest.TestCase):
@@ -110,12 +115,11 @@ class Installed(unittest.TestCase):
                               capture_output=True, text=True, timeout=60, env=env)
 
     def denied(self, raw, **kwargs):
+        """A refusal is exit 2 with the reason on stderr and nothing on stdout."""
         result = self.run_hook(raw, **kwargs)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        decision = json.loads(result.stdout)["hookSpecificOutput"]
-        self.assertEqual((decision["hookEventName"], decision["permissionDecision"]), ("PreToolUse", "deny"))
-        self.assertTrue(decision["permissionDecisionReason"].startswith("awa-guard-codex: "))
-        return decision["permissionDecisionReason"]
+        self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+        self.assertTrue(result.stderr.startswith("awa-guard-codex: "), result.stderr)
+        return result.stderr
 
     def test_a_merge_between_feature_branches_passes_in_silence(self):
         result = self.run_hook(payload(call()), base="wave-3")
@@ -156,13 +160,17 @@ class Installed(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (2, ""))
         self.assertTrue(result.stderr.startswith("awa-guard-codex: the merge tool hook failed"), result.stderr)
 
-    def test_the_entry_command_runs_the_installed_hook(self):
-        entry, = [h for g in json.load(open(os.path.join(self.home, "hooks.json"), encoding="utf-8"))["hooks"]["PreToolUse"]
-                  if g.get("matcher") == TOOL for h in g["hooks"]]
+    def test_the_entry_command_refuses_behind_a_noisy_login_shell(self):
+        # Codex runs the entry with `sh -lc`; a profile can print a banner first. Deny JSON behind
+        # it would not parse and Codex 0.174.0 would pass the call; exit 2 refuses whatever stdout holds.
+        with open(os.path.join(self.home, "hooks.json"), encoding="utf-8") as handle:
+            entry, = [h for g in json.load(handle)["hooks"]["PreToolUse"] if g.get("matcher") == TOOL for h in g["hooks"]]
         env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ.get("PATH", ""), FAKE_BASE="master", FAKE_HEAD=HEAD)
-        result = subprocess.run(["/bin/sh", "-c", entry["command"]], input=payload(call()),
-                                capture_output=True, text=True, timeout=60, env=env)
-        self.assertIn("a PR merge into master", json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+        result = subprocess.run(["/bin/sh", "-c", "echo 'Welcome to the Mac mini'; " + entry["command"]],
+                                input=payload(call()), capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertTrue(result.stderr.startswith("awa-guard-codex: "), result.stderr)
+        self.assertIn("a PR merge into master", result.stderr)
 
 
 if __name__ == "__main__":

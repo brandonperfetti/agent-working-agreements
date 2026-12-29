@@ -341,6 +341,21 @@ class Installer(unittest.TestCase):
         self.assertNotIn("|| true", before[0]["hooks"][0]["command"])
         self.assertEqual(self.run_install(), (0, "Already installed.\n"))
 
+    def test_a_missing_entry_is_named(self):
+        self.run_install()
+        config = self.read()
+        config["hooks"]["PreToolUse"] = [g for g in config["hooks"]["PreToolUse"] if g["matcher"] != install.MERGE_TOOL]
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        code, out = self.run_install("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("missing: the PreToolUse entry for guard_merge.py, matcher mcp__t3_code__pull_request_merge", out)
+        self.assertNotIn("missing: the PreToolUse entry for guard.py", out)
+        code, out = self.run_install()
+        self.assertEqual(code, 0)
+        self.assertIn("add the PreToolUse entry for guard_merge.py", out)
+        self.assertEqual(self.run_install("--check")[0], 0)
+
     def test_a_store_check_entry_with_other_settings_is_reported(self):
         self.run_install()
         config = self.read()

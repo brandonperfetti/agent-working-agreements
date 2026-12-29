@@ -163,16 +163,22 @@ def main(argv=None):
     merged = merge_hook(config, home)
     # An entry with our command but other settings (a timeout from another version, a second
     # copy) is reported and left for its owner: this installer adds, and changes nothing.
-    altered = []
+    altered, missing = [], []
     for event, matcher, script, timeout, extra in ENTRIES:
         wanted = hook_entry(home, script, timeout, extra)
-        if registered(config, wanted, event, matcher) not in ([], [wanted]):
+        found = registered(config, wanted, event, matcher)
+        if not found:
+            missing.append((event, matcher, script))
+        elif found != [wanted]:
             altered.append((event, script, wanted))
 
     for source, target in copies:
         print("{} {} -> {}".format("differs:" if args.check else "copy", source, target))
     if merged != config:
         print("{} hooks block of {}".format("differs:" if args.check else "update", hooks_path))
+    for event, matcher, script in missing:
+        print("{} the {} entry for {}{}".format("missing:" if args.check else "add", event, script,
+                                                 "" if matcher is None else ", matcher " + matcher))
     for event, script, wanted in altered:
         print("differs: the {} entry for {} in {} is not the one this version writes; edit it by hand to {}".format(
             event, script, hooks_path, json.dumps(wanted)))

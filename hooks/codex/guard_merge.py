@@ -4,9 +4,9 @@
 In a Codex session T3's tool is named `mcp__t3_code__pull_request_merge`, and Codex hands the
 hook the call's own arguments as `tool_input` (read in Codex 0.174.0's source). The decision is
 the one Claude Code's hook makes, imported from guard_merge_tool.py beside this file, so there is
-one decision in one file. This file turns its answer into Codex's: a denial whose reason begins
-`awa-guard-codex:`, for every outcome but a pass. Codex runs the call when a hook crashes or prints
-something it cannot read unless the entry says `onFailure: "block"`, which the installer writes.
+one decision in one file. This file turns its answer into Codex's: for every outcome but a pass,
+exit 2 with a reason on stderr that begins `awa-guard-codex:`. From Codex 0.174.0 the entry's
+`onFailure: "block"`, which the installer writes, also blocks a hook that cannot start or hangs.
 """
 import json
 import os
@@ -44,19 +44,23 @@ def decide(raw, check=None, guard=GUARD):
 
 
 def main():
-    """Print Codex's deny decision unless the merge passes."""
+    """0 in silence when the merge passes; otherwise the reason on stderr and 2.
+
+    A refusal is exit 2 with its reason on stderr, not deny JSON on stdout. Codex runs the hook
+    through a login shell, and an exit 0 whose stdout does not parse, such as deny JSON behind a
+    profile's banner, completes as a pass (Codex 0.174.0, pre_tool_use.rs). Exit 2 with a reason
+    on stderr blocks whatever stdout holds."""
     reason = decide(sys.stdin.read())
-    if reason is not None:  # only None is a pass; an empty reason is still a denial
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": "{}: {}".format(MARK, reason or "denied; " + HAND_BACK),
-        }}))
+    if reason is None:  # only None is a pass; an empty reason is still a denial
+        return 0
+    sys.stderr.write("{}: {}\n".format(MARK, reason or "denied; " + HAND_BACK))
+    return 2
 
 
 if __name__ == "__main__":
     try:
-        main()
-    except BaseException as error:  # Codex blocks on exit 2 with a reason on stderr
+        code = main()
+    except BaseException as error:  # a crash refuses too: exit 2 with a reason on stderr
         sys.stderr.write("{}: the merge tool hook failed ({}); {}\n".format(MARK, type(error).__name__, HAND_BACK))
-        sys.exit(2)
+        code = 2
+    sys.exit(code)
