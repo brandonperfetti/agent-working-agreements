@@ -242,8 +242,14 @@ class RouteForm(unittest.TestCase):
 
 def store(event, home):
     """The store check's entry under one event."""
-    (script, timeout), = [(s, t) for e, _, s, t in install.ENTRIES if e == event and s == "store_check.py"]
+    (script, timeout), = [(s, t) for e, _, s, t, _x in install.ENTRIES if e == event and s == "store_check.py"]
     return install.hook_entry(home, script, timeout)
+
+
+def merge_group(home):
+    """The merge tool guard's group, as the installer adds it."""
+    (script, timeout, extra), = [(s, t, x) for _e, m, s, t, x in install.ENTRIES if m == install.MERGE_TOOL]
+    return {"matcher": install.MERGE_TOOL, "hooks": [install.hook_entry(home, script, timeout, extra)]}
 
 
 class Installer(unittest.TestCase):
@@ -270,13 +276,19 @@ class Installer(unittest.TestCase):
         for name, source in install.SOURCES.items():
             with open(source, "rb") as a, open(os.path.join(self.home, install.FOLDER, name), "rb") as b:
                 self.assertEqual(a.read(), b.read())
-        group, = self.read()["hooks"]["PreToolUse"]
+        group, merge = self.read()["hooks"]["PreToolUse"]
         for event in ("SessionStart", "Stop"):
             self.assertEqual(self.read()["hooks"][event], [{"hooks": [store(event, self.home)]}])
         self.assertEqual(group["matcher"], "Bash")
         hook, = group["hooks"]
         self.assertEqual((hook["type"], hook["timeout"]), ("command", 30))
+        self.assertNotIn("onFailure", hook)  # the trusted shell entry keeps its text
         self.assertGreater(hook["timeout"], guard.TIMEOUT)
+        self.assertEqual(merge["matcher"], "mcp__t3_code__pull_request_merge")
+        hook, = merge["hooks"]
+        self.assertEqual((hook["type"], hook["timeout"], hook["onFailure"]), ("command", 30, "block"))
+        self.assertNotIn("|| true", hook["command"])  # a crash in the merge tool hook denies
+        self.assertTrue(hook["command"].endswith("guard_merge.py"))
         self.assertEqual(self.run_install("--check")[0], 0)
         self.assertEqual(self.run_install(), (0, "Already installed.\n"))
 
@@ -310,6 +322,7 @@ class Installer(unittest.TestCase):
         expected["hooks"]["PreToolUse"][1]["hooks"].append(install.hook_entry(self.home))  # the existing guard group
         expected["hooks"]["SessionStart"] = [{"hooks": [store("SessionStart", self.home)]}]
         expected["hooks"]["Stop"][0]["hooks"].append(store("Stop", self.home))
+        expected["hooks"]["PreToolUse"].append(merge_group(self.home))  # a new group, after every other
         self.assertEqual(after, expected)
         self.assertEqual(len([name for name in os.listdir(self.home) if name.startswith("hooks.json.bak-")]), 1)
         self.assertEqual(self.run_install("--check")[0], 0)
@@ -324,9 +337,24 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 1)
         self.run_install()
         after = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(after, before)
+        self.assertEqual(after, before + [merge_group(self.home)])
         self.assertNotIn("|| true", before[0]["hooks"][0]["command"])
         self.assertEqual(self.run_install(), (0, "Already installed.\n"))
+
+    def test_a_missing_entry_is_named(self):
+        self.run_install()
+        config = self.read()
+        config["hooks"]["PreToolUse"] = [g for g in config["hooks"]["PreToolUse"] if g["matcher"] != install.MERGE_TOOL]
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        code, out = self.run_install("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("missing: the PreToolUse entry for guard_merge.py, matcher mcp__t3_code__pull_request_merge", out)
+        self.assertNotIn("missing: the PreToolUse entry for guard.py", out)
+        code, out = self.run_install()
+        self.assertEqual(code, 0)
+        self.assertIn("add the PreToolUse entry for guard_merge.py", out)
+        self.assertEqual(self.run_install("--check")[0], 0)
 
     def test_a_store_check_entry_with_other_settings_is_reported(self):
         self.run_install()
@@ -379,7 +407,8 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 1)
         self.assertEqual(self.run_install()[0], 0)
         groups = self.read()["hooks"]["PreToolUse"]
-        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]}])
+        self.assertEqual(groups, [{"matcher": "apply_patch", "hooks": [ours]}, {"matcher": "Bash", "hooks": [ours]},
+                                  merge_group(self.home)])
         self.assertEqual(self.read()["hooks"]["Stop"], [{"hooks": [ours, store("Stop", self.home)]}])
 
     def test_a_changed_byte_is_drift(self):
@@ -447,6 +476,72 @@ class Installer(unittest.TestCase):
                 self.assertEqual(os.readlink(self.hooks), second)
                 for path, content in ((first, before), (second, there)):
                     self.assertEqual(install.read_bytes(path), None if content is None else content.encode())
+
+    def test_a_timeout_codex_cannot_read_is_not_clean_wherever_it_is(self):
+        # Codex reads `timeout` as an unsigned integer and skips the whole hooks.json when one does
+        # not parse. Python counts 30.0 and true equal to 30 and 1. Ours or another's, it is not clean.
+        for where in ("ours", "another"):
+            for timeout in (30.0, True, -1, "30", 2 ** 63, 2 ** 64):
+                with self.subTest(where=where, timeout=timeout):
+                    shutil.rmtree(self.home)
+                    os.makedirs(self.home)
+                    self.run_install()
+                    config = self.read()
+                    if where == "ours":
+                        config["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"] = timeout
+                    else:
+                        config["hooks"]["PostToolUse"] = [{"matcher": "Bash", "hooks": [
+                            {"type": "command", "command": "echo theirs", "timeout": timeout}]}]
+                    content = json.dumps(config)
+                    with open(self.hooks, "w", encoding="utf-8") as handle:
+                        handle.write(content)
+                    for args in (("--check",), ()):
+                        with self.assertRaises(SystemExit) as stop:
+                            self.run_install(*args)
+                        self.assertIn("would not load in Codex", str(stop.exception))
+                    with open(self.hooks, encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), content)
+        config["hooks"]["PostToolUse"][0]["hooks"][0]["timeout"] = None  # null reads as unset
+        config["hooks"]["PostToolUse"].append({"hooks": [{"type": "command", "command": "y", "timeout": 2 ** 63 - 1}]})
+        # Codex clamps SessionEnd and Interrupt to 3 s before the identity, so any u64 loads there.
+        config["hooks"]["SessionEnd"] = [{"hooks": [{"type": "command", "command": "z", "timeout": 2 ** 64 - 1}]}]
+        config["hooks"]["Interrupt"] = [{"hooks": [
+            {"type": "mcp_tool", "server": "s", "tool": "t", "timeout": 2 ** 63}]}]
+        # Codex reads no timeout on a prompt or agent handler, nor under an event it does not know.
+        config["hooks"]["Stop"][0]["hooks"].append({"type": "prompt", "prompt": "Review", "timeout": 30.0})
+        config["hooks"]["Stop"][0]["hooks"].append({"type": "agent", "timeout": True})
+        config["hooks"]["NotAnEvent"] = [{"hooks": [{"type": "command", "command": "x", "timeout": 30.0}]}]
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        self.assertEqual(self.run_install("--check")[0], 0)
+        config["hooks"]["PreToolUse"].append({"matcher": "x", "hooks": [
+            {"type": "mcp_tool", "server": "s", "tool": "t", "timeout": 30.0}]})  # an mcp_tool's is read
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        with self.assertRaises(SystemExit):
+            self.run_install("--check")
+        config["hooks"]["PreToolUse"].pop()
+        config["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] = 2 ** 64  # past u64 it does not parse
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        with self.assertRaises(SystemExit):
+            self.run_install("--check")
+
+    def test_a_repeated_key_is_not_clean(self):
+        # Codex 0.174.0 rejects a hooks.json with a repeated key; Python's json keeps the last one.
+        self.run_install()
+        with open(self.hooks, encoding="utf-8") as handle:
+            content = handle.read()
+        doubled = content.replace('"onFailure": "block"', '"timeout": 30,\n          "onFailure": "block"', 1)
+        self.assertNotEqual(doubled, content)
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            handle.write(doubled)
+        for args in (("--check",), ()):
+            with self.subTest(args), self.assertRaises(SystemExit) as stop:
+                self.run_install(*args)
+            self.assertIn("duplicate key 'timeout'", str(stop.exception))
+        with open(self.hooks, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), doubled)
 
     def test_a_hooks_file_it_cannot_read_is_left_alone(self):
         for content in ("{not json", "[]", '{"hooks": []}', '{"hooks": {"PreToolUse": {}}}'):
