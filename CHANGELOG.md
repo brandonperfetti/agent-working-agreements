@@ -10,6 +10,11 @@ simply in order. A bare `(n)` after a source — "CodeRabbit on claude-skills #6
 of amendments in that batch**, not an ordinal; the two notations predate each other and neither is
 being retrofitted onto the other.
 
+- **2026-12-29 — The Codex merge tool entry matches the name Codex gives (#359).** Its matcher
+  takes any `mcp__…__pull_request_merge`, and a refusal names the tool. The live canary after #360
+  reached T3: in a T3-hosted session the exact name never came. Brandon asked for the canary on
+  December 29. [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/359).
+
 - **2026-12-29 — T3's merge tool guarded in Codex too (#359).** A Codex hook entry on
   `mcp__t3_code__pull_request_merge` hands each call to the same decision as #357's
   `guard_merge_tool.py`, and its entry blocks when the hook itself fails. Codex sessions had no
