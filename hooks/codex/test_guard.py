@@ -382,8 +382,7 @@ class Installer(unittest.TestCase):
 
     def test_an_entry_with_our_command_and_other_settings_is_reported_not_rewritten(self):
         ours = install.hook_entry(self.home)
-        for hooks in ([dict(ours, timeout=1)], [ours, ours], [dict(ours, statusMessage="x")],
-                      [dict(ours, timeout=30.0)], [dict(ours, timeout=True)]):  # equal in Python, not to Codex
+        for hooks in ([dict(ours, timeout=1)], [ours, ours], [dict(ours, statusMessage="x")]):
             with self.subTest(hooks=hooks):
                 self.run_install()
                 config = self.read()
@@ -477,6 +476,35 @@ class Installer(unittest.TestCase):
                 self.assertEqual(os.readlink(self.hooks), second)
                 for path, content in ((first, before), (second, there)):
                     self.assertEqual(install.read_bytes(path), None if content is None else content.encode())
+
+    def test_a_timeout_codex_cannot_read_is_not_clean_wherever_it_is(self):
+        # Codex reads `timeout` as an unsigned integer and skips the whole hooks.json when one does
+        # not parse. Python counts 30.0 and true equal to 30 and 1. Ours or another's, it is not clean.
+        for where in ("ours", "another"):
+            for timeout in (30.0, True, -1, "30"):
+                with self.subTest(where=where, timeout=timeout):
+                    shutil.rmtree(self.home)
+                    os.makedirs(self.home)
+                    self.run_install()
+                    config = self.read()
+                    if where == "ours":
+                        config["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"] = timeout
+                    else:
+                        config["hooks"]["PostToolUse"] = [{"matcher": "Bash", "hooks": [
+                            {"type": "command", "command": "echo theirs", "timeout": timeout}]}]
+                    content = json.dumps(config)
+                    with open(self.hooks, "w", encoding="utf-8") as handle:
+                        handle.write(content)
+                    for args in (("--check",), ()):
+                        with self.assertRaises(SystemExit) as stop:
+                            self.run_install(*args)
+                        self.assertIn("would not load in Codex", str(stop.exception))
+                    with open(self.hooks, encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), content)
+        config["hooks"]["PostToolUse"][0]["hooks"][0]["timeout"] = None  # null reads as unset
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        self.assertEqual(self.run_install("--check")[0], 0)
 
     def test_a_repeated_key_is_not_clean(self):
         # Codex 0.174.0 rejects a hooks.json with a repeated key; Python's json keeps the last one.

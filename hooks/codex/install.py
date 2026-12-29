@@ -85,6 +85,20 @@ def registered(config, entry, event=EVENT, matcher=MATCHER):
             if isinstance(hook, dict) and hook.get("command") == entry["command"]]
 
 
+def bad_timeouts(config):
+    """Every hook in the file, ours or not, whose `timeout` Codex cannot read: it reads one as an
+    unsigned integer and skips the whole hooks.json when any does not parse (0.174.0). This is
+    the one field checked across the file; the canary is the proof the hooks load."""
+    found = []
+    for event, groups in config.get("hooks", {}).items():
+        for g, group in enumerate(groups):
+            for h, hook in enumerate(group.get("hooks", [])):
+                timeout = hook.get("timeout") if isinstance(hook, dict) else None
+                if timeout is not None and (type(timeout) is not int or timeout < 0):
+                    found.append("{} group {} hook {} has timeout {}".format(event, g, h, json.dumps(timeout)))
+    return found
+
+
 def no_duplicate_keys(pairs):
     """A JSON object as a dict, or ValueError when a key repeats. Python keeps the last value;
     Codex rejects the whole hooks.json, so a repeated key must never read as clean."""
@@ -176,6 +190,10 @@ def main(argv=None):
             sys.exit("{} is not valid JSON ({}); nothing written.".format(hooks_path, error))
     if not well_formed(config):
         sys.exit("{} has no hooks block of the expected shape; nothing written.".format(hooks_path))
+    unloadable = bad_timeouts(config)
+    if unloadable:
+        sys.exit("{} would not load in Codex, so none of its hooks would run: {}; nothing written.".format(
+            hooks_path, "; ".join(unloadable)))
     default = os.path.realpath(os.path.expanduser("~/.codex")) == os.path.realpath(args.codex_dir)
     home = None if default else args.codex_dir
     merged = merge_hook(config, home)
