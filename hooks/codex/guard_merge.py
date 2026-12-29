@@ -3,8 +3,9 @@
 
 Codex names an MCP tool for hooks `mcp__<namespace>__<tool>`, and the namespace is not fixed: in a
 T3-hosted session (Codex 0.180.0) T3's server reaches Codex through the thread's config, and the
-namespace can carry an environment hash. So the entry's matcher, MATCHER, takes any MCP tool named
-`pull_request_merge`, and a refusal names the tool it saw. Codex hands the hook the call's own
+namespace can carry an environment hash, and a name that collides in its namespace gains a
+`_<12 hex>` suffix (codex-mcp tools.rs). So the entry's matcher, MATCHER, takes any MCP tool named
+`pull_request_merge`, suffix or not, and a refusal names the tool it saw. Codex hands the hook the call's own
 arguments as `tool_input`. The decision is
 the one Claude Code's hook makes, imported from guard_merge_tool.py beside this file, so there is
 one decision in one file. This file turns its answer into Codex's: for every outcome but a pass,
@@ -19,8 +20,8 @@ import sys
 MARK = "awa-guard-codex"
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "guard_merge_tool.py")  # installed beside this file
-MATCHER = r"^mcp__.*__pull_request_merge$"  # the installer writes it; a regex, so Codex anchors nothing itself
-TOOL = re.compile(r"mcp__.*__pull_request_merge\Z")  # MATCHER as Rust reads it: `.` skips a newline, `$` is the end
+MATCHER = r"^mcp__.*__pull_request_merge(_[0-9a-f]{12})?$"  # the installer writes it; a regex, so Codex anchors nothing itself
+TOOL = re.compile(r"mcp__.*__pull_request_merge(_[0-9a-f]{12})?\Z")  # MATCHER as Rust reads it: `.` skips a newline, `$` is the end
 HAND_BACK = "hand it back rather than routing around this"
 
 def load_check(folder=HERE):

@@ -23,11 +23,13 @@ import re  # noqa: E402
 HEAD = "a" * 40
 TOOL = "mcp__t3_code__pull_request_merge"
 # Names Codex can give T3's merge tool: the plain one, an environment-hashed namespace (0.180.0),
-# a namespace with a collision hash, and another server's tool of the same name.
+# a namespace or a tool name with a collision hash, and another server's tool of the same name.
 MERGE_NAMES = (TOOL, "mcp__0123456789ab__t3_code__pull_request_merge",
-               "mcp__t3_code_0123456789ab__pull_request_merge", "mcp__github__pull_request_merge")
+               "mcp__t3_code_0123456789ab__pull_request_merge", "mcp__t3_code__pull_request_merge_0123456789ab",
+               "mcp__github__pull_request_merge")
 OTHER_NAMES = ("pull_request_merge", "t3-codepull_request_merge", "mcp__t3_code__pull_request_read",
-               "mcp__t3_code__pull_request_merge_all", "xmcp__t3_code__pull_request_merge",
+               "mcp__t3_code__pull_request_merge_all", "mcp__t3_code__pull_request_merge_0123456789",
+               "mcp__t3_code__pull_request_merge_0123456789AB", "xmcp__t3_code__pull_request_merge",
                "mcp__t3_code__pull_request_merge\n", "Bash")
 # The canary: refused before any read, and harmless if the hook is not live (no such PR).
 CANARY = {"repository": "brandonperfetti/agent-working-agreements", "number": 999999999, "expectedHeadSha": "awa-canary"}
