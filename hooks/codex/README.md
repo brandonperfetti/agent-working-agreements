@@ -17,11 +17,11 @@ read. A denial's reason begins `awa-guard-codex:`.
 
 `guard_merge.py` is a second `PreToolUse` hook, matcher
 `^mcp__.*__pull_request_merge(_[0-9a-f]{12})?$`: any MCP tool named `pull_request_merge`. Codex
-names an MCP tool `mcp__<namespace>__<tool>`, and in a T3-hosted session the namespace is not
-fixed: it can carry a hash of T3's environment, and a name that collides in its namespace gains a
-`_<12 hex>` suffix. An earlier install matched only `mcp__t3_code__pull_request_merge`, and its
-canary call reached T3. Each refusal ends with `Tool:` and the name Codex gave. It hands each
-call to the decision in
+names an MCP tool `mcp__<namespace>__<tool>`; the namespace can carry a hash of the environment,
+and a name that collides in its namespace gains a `_<12 hex>` suffix. In a T3-hosted session on
+0.180.0 the tool was `mcp__t3_code__pull_request_merge`, reachable only through Code Mode's
+`exec`, and the hook refused it there. Each refusal ends with `Tool:` and the name Codex gave. It
+hands each call to the decision in
 [`../claude-code/guard_merge_tool.py`](../claude-code/guard_merge_tool.py), the one Claude Code's
 hook makes. That refuses a merge into `develop`, `main` or `master`, and any call that does not
 name its repository, number and full head. A merge between feature branches whose PR reads on

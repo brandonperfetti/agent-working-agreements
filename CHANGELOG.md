@@ -12,8 +12,8 @@ being retrofitted onto the other.
 
 - **2026-12-29 — The Codex merge tool entry matches the name Codex gives (#359).** Its matcher
   takes any `mcp__…__pull_request_merge`, collision suffix included, and a refusal names the tool.
-  The live canary after #360 reached T3 instead of being refused. Brandon asked for the canary on
-  December 29. [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/359).
+  The first live canary after #360 reached T3, for a cause not established; the canary on this
+  entry was refused. Brandon asked for the canary on December 29. [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/359).
 
 - **2026-12-29 — T3's merge tool guarded in Codex too (#359).** A Codex hook entry on
   `mcp__t3_code__pull_request_merge` hands each call to the same decision as #357's
