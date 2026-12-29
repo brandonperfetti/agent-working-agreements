@@ -93,24 +93,28 @@ CODEX_EVENTS = {  # the events Codex 0.174.0 reads (protocol/src/hooks.rs, HookE
 TIMED_HANDLERS = {"command", "mcp_tool"}  # the handler types that carry a `timeout`; prompt and agent ignore it
 # Codex reads `timeout` as a u64, and one above the signed 64-bit range panicked while building the
 # hook's identity (measured on 0.174.0 by round 5's reviewer), so the largest safe value is 2**63 - 1.
-MAX_TIMEOUT = 2 ** 63 - 1
+MAX_TIMEOUT = 2 ** 63 - 1  # past it, building the hook's trust identity panics (0.174.0)
+MAX_PARSED = 2 ** 64 - 1  # past it, the timeout does not parse
+CLAMPED_EVENTS = {"SessionEnd", "Interrupt"}  # Codex caps these at 3 s before that build
 
 
 def bad_timeouts(config):
     """Every hook in the file, ours or not, whose `timeout` Codex cannot read: under an event it
     reads, a `command` or `mcp_tool` handler's timeout is an unsigned integer, and one that does
-    not parse makes it skip the whole hooks.json (0.174.0). This is the one field checked across
-    the file; the canary is the proof the hooks load."""
+    not parse makes it skip the whole hooks.json (0.174.0), and one past MAX_TIMEOUT panics it
+    unless the event is one Codex clamps first. This is the one field checked across the file;
+    the canary is the proof the hooks load."""
     found = []
     for event, groups in config.get("hooks", {}).items():
         if event not in CODEX_EVENTS:
             continue
+        ceiling = MAX_PARSED if event in CLAMPED_EVENTS else MAX_TIMEOUT
         for g, group in enumerate(groups):
             for h, hook in enumerate(group.get("hooks", [])):
                 if not isinstance(hook, dict) or hook.get("type") not in TIMED_HANDLERS:
                     continue
                 timeout = hook.get("timeout")
-                if timeout is not None and (type(timeout) is not int or not 0 <= timeout <= MAX_TIMEOUT):
+                if timeout is not None and (type(timeout) is not int or not 0 <= timeout <= ceiling):
                     found.append("{} group {} hook {} has timeout {}".format(event, g, h, json.dumps(timeout)))
     return found
 

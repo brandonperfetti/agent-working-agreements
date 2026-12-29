@@ -84,7 +84,8 @@ entry keeps its place and text. Trust is tied to the entry's text, so an update
 that changes only the scripts needs no new trust; one that changes the entry does. The
 install counts only once each guard's canary is refused in a new session. `--check` compares bytes
 and the entries, and refuses a file Codex would not load: a `timeout` on a `command` or
-`mcp_tool` hook, under an event Codex reads, that is not a whole number from 0 to 2^63−1. It
+`mcp_tool` hook, under an event Codex reads, that is not a whole number from 0 to 2^63−1
+(2^64−1 under `SessionEnd` and `Interrupt`, which Codex caps at 3 seconds first). It
 also refuses a repeated key anywhere in the file, even where Codex accepts one, because a
 rewrite would keep only one of them. It checks nothing else of others' hooks and cannot read
 trust.

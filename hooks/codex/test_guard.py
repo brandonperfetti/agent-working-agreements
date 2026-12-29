@@ -503,6 +503,10 @@ class Installer(unittest.TestCase):
                         self.assertEqual(handle.read(), content)
         config["hooks"]["PostToolUse"][0]["hooks"][0]["timeout"] = None  # null reads as unset
         config["hooks"]["PostToolUse"].append({"hooks": [{"type": "command", "command": "y", "timeout": 2 ** 63 - 1}]})
+        # Codex clamps SessionEnd and Interrupt to 3 s before the identity, so any u64 loads there.
+        config["hooks"]["SessionEnd"] = [{"hooks": [{"type": "command", "command": "z", "timeout": 2 ** 64 - 1}]}]
+        config["hooks"]["Interrupt"] = [{"hooks": [
+            {"type": "mcp_tool", "server": "s", "tool": "t", "timeout": 2 ** 63}]}]
         # Codex reads no timeout on a prompt or agent handler, nor under an event it does not know.
         config["hooks"]["Stop"][0]["hooks"].append({"type": "prompt", "prompt": "Review", "timeout": 30.0})
         config["hooks"]["Stop"][0]["hooks"].append({"type": "agent", "timeout": True})
@@ -512,6 +516,12 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_install("--check")[0], 0)
         config["hooks"]["PreToolUse"].append({"matcher": "x", "hooks": [
             {"type": "mcp_tool", "server": "s", "tool": "t", "timeout": 30.0}]})  # an mcp_tool's is read
+        with open(self.hooks, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        with self.assertRaises(SystemExit):
+            self.run_install("--check")
+        config["hooks"]["PreToolUse"].pop()
+        config["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] = 2 ** 64  # past u64 it does not parse
         with open(self.hooks, "w", encoding="utf-8") as handle:
             json.dump(config, handle)
         with self.assertRaises(SystemExit):
