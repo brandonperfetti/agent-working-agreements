@@ -284,7 +284,7 @@ class Installer(unittest.TestCase):
         self.assertEqual((hook["type"], hook["timeout"]), ("command", 30))
         self.assertNotIn("onFailure", hook)  # the trusted shell entry keeps its text
         self.assertGreater(hook["timeout"], guard.TIMEOUT)
-        self.assertEqual(merge["matcher"], "mcp__t3_code__pull_request_merge")
+        self.assertEqual(merge["matcher"], r"^mcp__.*__pull_request_merge(_[0-9a-f]{12})?$")
         hook, = merge["hooks"]
         self.assertEqual((hook["type"], hook["timeout"], hook["onFailure"]), ("command", 30, "block"))
         self.assertNotIn("|| true", hook["command"])  # a crash in the merge tool hook denies
@@ -349,7 +349,7 @@ class Installer(unittest.TestCase):
             json.dump(config, handle)
         code, out = self.run_install("--check")
         self.assertEqual(code, 1)
-        self.assertIn("missing: the PreToolUse entry for guard_merge.py, matcher mcp__t3_code__pull_request_merge", out)
+        self.assertIn("missing: the PreToolUse entry for guard_merge.py, matcher ^mcp__.*__pull_request_merge(_[0-9a-f]{12})?$", out)
         self.assertNotIn("missing: the PreToolUse entry for guard.py", out)
         code, out = self.run_install()
         self.assertEqual(code, 0)

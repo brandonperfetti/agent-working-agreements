@@ -1,8 +1,12 @@
 #!/usr/bin/python3
 """PreToolUse hook for Codex on T3's merge tool: guard_merge_tool.py decides, and only a clean pass passes.
 
-In a Codex session T3's tool is named `mcp__t3_code__pull_request_merge`, and Codex hands the
-hook the call's own arguments as `tool_input` (read in Codex 0.174.0's source). The decision is
+Codex names an MCP tool for hooks `mcp__<namespace>__<tool>`, and the namespace is not fixed: in a
+T3-hosted session (Codex 0.180.0) T3's server reaches Codex through the thread's config, and the
+namespace can carry an environment hash, and a name that collides in its namespace gains a
+`_<12 hex>` suffix (codex-mcp tools.rs). So the entry's matcher, MATCHER, takes any MCP tool named
+`pull_request_merge`, suffix or not, and a refusal names the tool it saw. Codex hands the hook the call's own
+arguments as `tool_input`. The decision is
 the one Claude Code's hook makes, imported from guard_merge_tool.py beside this file, so there is
 one decision in one file. This file turns its answer into Codex's: for every outcome but a pass,
 exit 2 with a reason on stderr that begins `awa-guard-codex:`. From Codex 0.173.0 the entry's
@@ -10,12 +14,14 @@ exit 2 with a reason on stderr that begins `awa-guard-codex:`. From Codex 0.173.
 """
 import json
 import os
+import re
 import sys
 
 MARK = "awa-guard-codex"
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "guard_merge_tool.py")  # installed beside this file
-TOOL = "mcp__t3_code__pull_request_merge"
+MATCHER = r"^mcp__.*__pull_request_merge(_[0-9a-f]{12})?$"  # the installer writes it; a regex, so Codex anchors nothing itself
+TOOL = re.compile(r"mcp__.*__pull_request_merge(_[0-9a-f]{12})?\Z")  # MATCHER as Rust reads it: `.` skips a newline, `$` is the end
 HAND_BACK = "hand it back rather than routing around this"
 
 def load_check(folder=HERE):
@@ -34,13 +40,14 @@ def decide(raw, check=None, guard=GUARD):
         payload = json.loads(raw)
     except ValueError:
         return "the hook input could not be read; " + HAND_BACK
-    if not isinstance(payload, dict) or payload.get("tool_name") != TOOL:
-        # The entry matches this one name. Any other input means the match is not what was read.
+    name = payload.get("tool_name") if isinstance(payload, dict) else None
+    if not isinstance(name, str) or not TOOL.match(name):
+        # The entry matches MATCHER. Any other input means the match is not what was read.
         return "a call this hook was not written for; " + HAND_BACK
     denial = check({"tool_input": payload.get("tool_input")})
     if denial is None:
         return None
-    return "Blocked by {}: this is {}. {}".format(guard, *denial)
+    return "Blocked by {}: this is {}. {} Tool: {}".format(guard, *denial, name)
 
 
 def main():

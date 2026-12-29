@@ -18,9 +18,19 @@ sys.path.insert(1, CLAUDE)
 import guard_merge  # noqa: E402
 import guard_merge_tool  # noqa: E402
 import install  # noqa: E402
+import re  # noqa: E402
 
 HEAD = "a" * 40
 TOOL = "mcp__t3_code__pull_request_merge"
+# Names Codex can give T3's merge tool: the plain one, an environment-hashed namespace (0.180.0),
+# a namespace or a tool name with a collision hash, and another server's tool of the same name.
+MERGE_NAMES = (TOOL, "mcp__0123456789ab__t3_code__pull_request_merge",
+               "mcp__t3_code_0123456789ab__pull_request_merge", "mcp__t3_code__pull_request_merge_0123456789ab",
+               "mcp__github__pull_request_merge")
+OTHER_NAMES = ("pull_request_merge", "t3-codepull_request_merge", "mcp__t3_code__pull_request_read",
+               "mcp__t3_code__pull_request_merge_all", "mcp__t3_code__pull_request_merge_0123456789",
+               "mcp__t3_code__pull_request_merge_0123456789AB", "xmcp__t3_code__pull_request_merge",
+               "mcp__t3_code__pull_request_merge\n", "Bash")
 # The canary: refused before any read, and harmless if the hook is not live (no such PR).
 CANARY = {"repository": "brandonperfetti/agent-working-agreements", "number": 999999999, "expectedHeadSha": "awa-canary"}
 
@@ -47,7 +57,23 @@ class Decide(unittest.TestCase):
         return lambda p: guard_merge_tool.decide(p, read=lambda number, repository: (base, head))
 
     def test_a_merge_between_feature_branches_passes(self):
-        self.assertIsNone(guard_merge.decide(payload(call()), check=self.check("wave-3")))
+        for name in MERGE_NAMES:
+            with self.subTest(name):
+                self.assertIsNone(guard_merge.decide(payload(call(), name), check=self.check("wave-3")))
+
+    def test_the_matcher_and_the_check_take_the_same_names(self):
+        self.assertEqual(install.MERGE_TOOL, guard_merge.MATCHER)
+        matcher = re.compile(guard_merge.MATCHER.replace("$", r"\Z"))  # Rust's `$` is the end of the text
+        for name in MERGE_NAMES + OTHER_NAMES:
+            with self.subTest(name):
+                self.assertEqual(bool(matcher.search(name)), name in MERGE_NAMES)
+                self.assertEqual(bool(guard_merge.TOOL.match(name)), name in MERGE_NAMES)
+
+    def test_a_refusal_names_the_tool_it_saw(self):
+        for name in MERGE_NAMES:
+            with self.subTest(name):
+                reason = guard_merge.decide(payload(call(), name), check=self.check("main"))
+                self.assertTrue(reason.endswith(" Tool: " + name), reason)
 
     def test_a_merge_into_a_protected_base_is_refused_with_the_guards_reason(self):
         for base in ("develop", "main", "master"):
@@ -61,8 +87,9 @@ class Decide(unittest.TestCase):
 
     def test_input_the_hook_cannot_read_denies(self):
         passes = self.check("wave-3")
-        for raw in ("", "not json", "[]", "{}", payload(call(), tool_name="mcp__t3_code__pull_request_read"),
-                    payload(call(), tool_name="Bash"), payload("{\"number\": 7}"), payload(None)):
+        names = tuple(payload(call(), tool_name=name) for name in OTHER_NAMES)
+        for raw in ("", "not json", "[]", "{}", payload("{\"number\": 7}"), payload(None),
+                    json.dumps({"tool_name": 7, "tool_input": call()})) + names:
             with self.subTest(raw):
                 self.assertIn("hand it back", guard_merge.decide(raw, check=passes).lower())
 
@@ -164,7 +191,7 @@ class Installed(unittest.TestCase):
         # Codex runs the entry with `sh -lc`; a profile can print a banner first. Deny JSON behind
         # it would not parse and Codex 0.174.0 would pass the call; exit 2 refuses whatever stdout holds.
         with open(os.path.join(self.home, "hooks.json"), encoding="utf-8") as handle:
-            entry, = [h for g in json.load(handle)["hooks"]["PreToolUse"] if g.get("matcher") == TOOL for h in g["hooks"]]
+            entry, = [h for g in json.load(handle)["hooks"]["PreToolUse"] if g.get("matcher") == install.MERGE_TOOL for h in g["hooks"]]
         env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ.get("PATH", ""), FAKE_BASE="master", FAKE_HEAD=HEAD)
         result = subprocess.run(["/bin/sh", "-c", "echo 'Welcome to the Mac mini'; " + entry["command"]],
                                 input=payload(call()), capture_output=True, text=True, timeout=60, env=env)

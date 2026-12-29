@@ -38,7 +38,7 @@ SOURCES = {
 FOLDER = os.path.join("hooks", "awa-guard")
 EVENT, MATCHER, SCRIPT = "PreToolUse", "Bash", "guard.py"
 HOOK_TIMEOUT = 30  # seconds; guard.py gives the guard 10 and must answer before Codex stops it
-MERGE_TOOL = "mcp__t3_code__pull_request_merge"  # T3's merge tool as Codex names it; no regex characters, so matched exactly
+MERGE_TOOL = r"^mcp__.*__pull_request_merge(_[0-9a-f]{12})?$"  # guard_merge.MATCHER: any MCP server's pull_request_merge, T3's included
 REPORT_ONLY = {"store_check.py"}  # what only reports never denies
 # event, matcher (None: every tool, in a group with no matcher key), script, seconds, extra fields.
 # Each entry is only ever appended, so an entry already trusted keeps its place and text. The
