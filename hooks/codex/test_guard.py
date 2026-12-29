@@ -382,7 +382,8 @@ class Installer(unittest.TestCase):
 
     def test_an_entry_with_our_command_and_other_settings_is_reported_not_rewritten(self):
         ours = install.hook_entry(self.home)
-        for hooks in ([dict(ours, timeout=1)], [ours, ours], [dict(ours, statusMessage="x")]):
+        for hooks in ([dict(ours, timeout=1)], [ours, ours], [dict(ours, statusMessage="x")],
+                      [dict(ours, timeout=30.0)], [dict(ours, timeout=True)]):  # equal in Python, not to Codex
             with self.subTest(hooks=hooks):
                 self.run_install()
                 config = self.read()

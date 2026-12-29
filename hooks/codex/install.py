@@ -85,6 +85,13 @@ def registered(config, entry, event=EVENT, matcher=MATCHER):
             if isinstance(hook, dict) and hook.get("command") == entry["command"]]
 
 
+def same_json(value):
+    """`value` as JSON text, for comparing entries as Codex reads them. Python counts 30.0 and
+    True equal to 30 and 1; Codex reads `timeout` as an unsigned integer and skips the whole
+    hooks.json when a value does not parse."""
+    return json.dumps(value, sort_keys=True)
+
+
 def merge_hook(config, codex_dir=None):
     """Return hooks.json's content with each entry of ENTRIES added, or `config` itself when every
     one is already there. Add-only: no entry is ever removed, moved or rewritten."""
@@ -169,7 +176,7 @@ def main(argv=None):
         found = registered(config, wanted, event, matcher)
         if not found:
             missing.append((event, matcher, script))
-        elif found != [wanted]:
+        elif [same_json(hook) for hook in found] != [same_json(wanted)]:
             altered.append((event, script, wanted))
 
     for source, target in copies:
