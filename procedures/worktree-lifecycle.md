@@ -84,8 +84,8 @@ five checks hold, each rechecked just before that tree's removal:
    it, and every ignored file is a known rebuildable output. Dependencies count as rebuildable: a
    file inside `node_modules` passes unless it changed more than a second after that folder's
    last install.
-3. No commit in its history, its own HEAD reflog or its per-worktree refs is missing from both
-   that target and its upstream branch on the same remote, fetched in that run.
+3. No commit in its history, its own HEAD reflog or its per-worktree refs is missing from that
+   target. A topic branch is no anchor: merged ones are deleted.
 4. No process has a file or working directory open inside it, no resource lease is held or
    queued, and no active or unsettled T3 thread is bound to it, to a folder inside it or to one
    containing it.
