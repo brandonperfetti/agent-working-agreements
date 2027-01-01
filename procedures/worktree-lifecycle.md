@@ -90,13 +90,14 @@ five checks hold, each rechecked just before that tree's removal:
 5. Nothing in it changed in the last 24 hours.
 
 An input it cannot read keeps every tree not yet removed. It leaves main, base, locked,
-manager-protected and OpenClaw-managed trees alone and keeps their branches. It removes with
-non-forced `git worktree remove`, and a removal Git refuses stops the run. It then checks again and
-re-adds the tree at its path on its branch if a binding or process appeared. The owner accepts two
-residuals by enabling removal: what was written there, or a thread or process that entered, in that
-window; and a hand-written file of an artifact type in a build-output folder or inside
-`node_modules`, which counts as rebuildable. It reports each tree it kept with the check it failed,
-and a registration whose folder is gone without pruning it. It stays report-only until this section
-has merged, the owner has read a week of its reports, trees retained before it are locked, and the
-owner enables removal. Force removal, pruning, raw directory deletion and any other sweeper stay
-outside this procedure.
+manager-protected and OpenClaw-managed trees alone and keeps their branches. It fetches into a
+repository of its own and only reads the owner's. It removes with non-forced `git worktree remove`,
+and a removal Git refuses stops the run. It then checks again and re-adds the tree at its path on
+its branch if a binding or process appeared. The owner accepts two residuals by enabling removal:
+what was written there, or a thread or process that entered, in the seconds between the last check
+and the removal; and a hand-written file of an artifact type in a build-output folder, or a hand
+edit inside `node_modules` made before its last install, which counts as rebuildable. It reports
+each tree it kept with the check it failed, and a registration whose folder is gone without pruning
+it. It stays report-only until this section has merged, the owner has read a week of its reports,
+trees retained before it are locked, and the owner enables removal. Force removal, pruning, raw
+directory deletion and any other sweeper stay outside this procedure.
