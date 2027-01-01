@@ -29,7 +29,8 @@ location and record it. Scratch clones are separate from worktree lifecycle.
 Set a custom root only through a supported manager setting, scoped to the intended machine.
 Record an unsupported-location exception rather than bypassing a manager. Existing trees keep
 registered paths while work finishes; a root-setting change is not a migration. Avoid overlapping
-manager roots. A manager cleans only its own inventory, never a sibling namespace.
+manager roots. A manager cleans only its own inventory, never a sibling namespace; the
+[checked sweeper](#checked-sweeper) is the one shared route.
 
 Before creating another tree, reuse a suitable idle one only after its earlier owner and local
 state are reconciled. Record manager, repository, absolute path, branch, base and delivery owner
@@ -66,5 +67,22 @@ in the existing handoff or task receipt. Native session cwd must agree with that
 
 For automatic cleanup, verify actual retention, local-file protection and active-owner behavior
 before enabling it. Protect unique ignored content; default-branch heuristics may differ from
-feature-to-`develop` integration. Native managers retain their own recovery semantics. This
-procedure does not authorize force removal, broad prune, raw directory deletion or a shared sweeper.
+feature-to-`develop` integration. Native managers retain their own recovery semantics.
+
+## Checked sweeper
+
+One scheduled sweeper per machine may retire plain-Git and T3 trees that closeout left behind. It
+removes a tree only when all five checks hold, each rechecked just before that tree's removal:
+
+1. Its tip is reachable from the target it was integrated into.
+2. Tracked and untracked status is empty, and every ignored path is a known rebuildable output.
+3. No commit is on neither its upstream nor that target.
+4. No process has its working directory inside it, no resource lease names it, and no active or
+   unsettled T3 thread is bound to it or to a folder that contains it.
+5. Nothing outside dependency folders changed in the last 24 hours.
+
+It leaves main checkouts and locked and OpenClaw-managed trees alone and keeps their branches. It
+removes with non-forced `git worktree remove`, prunes only registrations whose folder is gone, and
+reports each tree it kept with the check it failed. It stays report-only until the owner has read
+its reports and enables removal. Force removal, raw directory deletion and any other sweeper stay
+outside this procedure.

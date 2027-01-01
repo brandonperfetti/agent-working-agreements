@@ -30,6 +30,13 @@ being retrofitted onto the other.
   covered yet. Brandon decided on December 28.
   [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/357).
 
+- **2027-01-01 — One checked worktree sweeper (#362).** `worktree-lifecycle.md` now allows one
+  scheduled sweeper per machine, which retires a plain-Git or T3 tree only when all five checks
+  pass. It skips main checkouts, locked trees and OpenClaw trees, and stays report-only until
+  Brandon enables removal. The ban on any shared sweeper left 207 trees on the mini, and the disk
+  filled on 2026-12-30. Brandon decided on 2027-01-01.
+  [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/362).
+
 - **2026-12-07 — A project's agent docs can set its local fallback.** The full local gate
   fallback in `review-findings.md` stays the default, and a repository's own agent documentation
   may now narrow the gate it runs, as A5 lets them. alchemist-ui's full check, the only run of
