@@ -79,9 +79,9 @@ for T3 trees it is the Git-removal exception in Closeout step 4. It removes a tr
 five checks hold, each rechecked just before that tree's removal:
 
 1. Its tip is reachable from the remote integration target, fetched in that run.
-2. Tracked and untracked status is empty, no file is marked assume-unchanged or skip-worktree, no
-   submodule, other checkout or registered worktree lies inside it, and every ignored file is a
-   known rebuildable output.
+2. Tracked and untracked status is empty, no file is marked assume-unchanged or skip-worktree, it
+   has no worktree configuration, no submodule, other checkout or registered worktree lies inside
+   it, and every ignored file is a known rebuildable output.
 3. No commit in its history, its own HEAD reflog or its per-worktree refs is missing from both
    that target and its upstream branch on the same remote, fetched in that run.
 4. No process has a file or working directory open inside it, no resource lease is held or
@@ -91,10 +91,12 @@ five checks hold, each rechecked just before that tree's removal:
 
 An input it cannot read keeps every tree not yet removed. It leaves main, base, locked,
 manager-protected and OpenClaw-managed trees alone and keeps their branches. It removes with
-non-forced `git worktree remove`, then checks again and re-adds the tree at its path, on its branch
-and with its worktree configuration, if a binding or process appeared. What was written there, or a
-thread or process that entered, in that window is the residual the owner accepts by enabling
-removal. It reports each tree it kept with the check it failed, and a registration whose folder is
-gone without pruning it. It stays report-only until this section has merged, the owner has read a
-week of its reports, trees retained before it are locked, and the owner enables removal. Force
-removal, pruning, raw directory deletion and any other sweeper stay outside this procedure.
+non-forced `git worktree remove`, and a removal Git refuses stops the run. It then checks again and
+re-adds the tree at its path on its branch if a binding or process appeared. The owner accepts two
+residuals by enabling removal: what was written there, or a thread or process that entered, in that
+window; and a hand-written file of an artifact type in a build-output folder or inside
+`node_modules`, which counts as rebuildable. It reports each tree it kept with the check it failed,
+and a registration whose folder is gone without pruning it. It stays report-only until this section
+has merged, the owner has read a week of its reports, trees retained before it are locked, and the
+owner enables removal. Force removal, pruning, raw directory deletion and any other sweeper stay
+outside this procedure.
