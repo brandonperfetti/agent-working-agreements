@@ -40,7 +40,8 @@ in the existing handoff or task receipt. Native session cwd must agree with that
 
 1. At lane integration, check whether the lane's review/recovery dependencies have ended. After
    the feature PR merges into `develop`, do the same for its delivery tree. Retention
-   needs a reason, owner and next review point in the existing receipt; age alone is insufficient.
+   needs a reason, owner and next review point in the existing receipt and in
+   `git worktree lock --reason`; age alone is insufficient.
 2. Recheck Git and manager inventories, current PR/integration evidence and active session/process
    ownership. Preserve main/base, locked and manager-protected trees. Verify the entire branch
    tip is integrated into the intended target, including any commits after the PR's reviewed head.
@@ -78,17 +79,21 @@ for T3 trees it is the Git-removal exception in Closeout step 4. It removes a tr
 five checks hold, each rechecked just before that tree's removal:
 
 1. Its tip is reachable from the remote integration target, fetched in that run.
-2. Tracked and untracked status is empty, no file is marked assume-unchanged or skip-worktree, and
-   every ignored path is a known rebuildable output.
-3. No commit in its history or its own HEAD reflog is missing from every fetched remote branch.
-4. No process has its working directory inside it, including any process holding or queued for a
-   resource lease, and no active or unsettled T3 thread is bound to it or to a folder that contains
-   it. An input it cannot read keeps every tree.
+2. Tracked and untracked status is empty, no file is marked assume-unchanged or skip-worktree, no
+   submodule, other checkout or registered worktree lies inside it, and every ignored file is a
+   known rebuildable output.
+3. No commit in its history or its own HEAD reflog is missing from both that target and its
+   upstream branch.
+4. No process has its working directory inside it, no resource lease is held or queued, and no
+   active or unsettled T3 thread is bound to it or to a folder that contains it.
 5. Nothing outside `node_modules` changed in the last 24 hours.
 
-It leaves main, base, locked, manager-protected and OpenClaw-managed trees alone and keeps their
-branches. It removes with non-forced `git worktree remove`, reports each tree it kept with the
-check it failed, and reports a registration whose folder is gone without pruning it. It stays
+An input it cannot read keeps every tree not yet removed. It leaves main, base, locked,
+manager-protected and OpenClaw-managed trees alone and keeps their branches. It removes with
+non-forced `git worktree remove`, then checks again and re-adds the tree at its path and commit if
+a binding or process appeared; only rebuildable output is lost, and a process that entered in that
+window is the residual the owner accepts by enabling removal. It reports each tree it kept with
+the check it failed, and a registration whose folder is gone without pruning it. It stays
 report-only until this section has merged, the owner has read a week of its reports and the owner
 enables removal. Force removal, pruning, raw directory deletion and any other sweeper stay outside
 this procedure.
