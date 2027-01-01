@@ -82,18 +82,18 @@ five checks hold, each rechecked just before that tree's removal:
 2. Tracked and untracked status is empty, no file is marked assume-unchanged or skip-worktree, no
    submodule, other checkout or registered worktree lies inside it, and every ignored file is a
    known rebuildable output.
-3. No commit in its history or its own HEAD reflog is missing from both that target and its
-   upstream branch on the same remote, fetched in that run.
-4. No process has its working directory inside it, no resource lease is held or queued, and no
-   active or unsettled T3 thread is bound to it or to a folder that contains it.
+3. No commit in its history, its own HEAD reflog or its per-worktree refs is missing from both
+   that target and its upstream branch on the same remote, fetched in that run.
+4. No process has a file or working directory open inside it, no resource lease is held or queued,
+   and no active or unsettled T3 thread is bound to it or to a folder that contains it.
 5. Nothing outside `node_modules` changed in the last 24 hours.
 
 An input it cannot read keeps every tree not yet removed. It leaves main, base, locked,
 manager-protected and OpenClaw-managed trees alone and keeps their branches. It removes with
-non-forced `git worktree remove`, then checks again and re-adds the tree at its path and commit,
-with its worktree configuration, if a binding or process appeared. A thread or process that started
-work there in that window is the residual the owner accepts by enabling removal. It reports each
-tree it kept with the check it failed, and a registration whose folder is gone without pruning it.
-It stays report-only until this section has merged, the owner has read a week of its reports, trees
-retained before it are locked, and the owner enables removal. Force removal, pruning, raw
-directory deletion and any other sweeper stay outside this procedure.
+non-forced `git worktree remove`, then checks again and re-adds the tree at its path, on its branch
+and with its worktree configuration, if a binding or process appeared. What was written there, or a
+thread or process that entered, in that window is the residual the owner accepts by enabling
+removal. It reports each tree it kept with the check it failed, and a registration whose folder is
+gone without pruning it. It stays report-only until this section has merged, the owner has read a
+week of its reports, trees retained before it are locked, and the owner enables removal. Force
+removal, pruning, raw directory deletion and any other sweeper stay outside this procedure.
