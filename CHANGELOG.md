@@ -31,10 +31,10 @@ being retrofitted onto the other.
   [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/357).
 
 - **2027-01-01 — One checked worktree sweeper (#362).** `worktree-lifecycle.md` now allows one
-  scheduled sweeper per machine, which retires a plain-Git or T3 tree only when all five checks
-  pass. It skips main checkouts, locked trees and OpenClaw trees, and stays report-only until
-  Brandon enables removal. The ban on any shared sweeper left 207 trees on the mini, and the disk
-  filled on 2026-12-30. Brandon decided on 2027-01-01.
+  scheduled sweeper on a machine the owner names. It retires a plain-Git or T3 tree only when five
+  checks pass, skips main, locked and OpenClaw trees, never prunes, and stays report-only until
+  Brandon enables removal. Closeout missed 207 trees on the mini, T3's own cleanup kept them, and
+  nothing else could retire them; the disk filled on 2026-12-30. Brandon decided on 2027-01-01.
   [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/362).
 
 - **2026-12-07 — A project's agent docs can set its local fallback.** The full local gate

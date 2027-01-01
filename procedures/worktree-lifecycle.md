@@ -58,7 +58,8 @@ in the existing handoff or task receipt. Native session cwd must agree with that
    Keep existing client checks, including OpenClaw's empty
    ignored-inclusive status requirement, until their prerequisites are satisfied.
 4. Use the owning manager's recoverable archive/lossless removal, or non-forced Git removal for
-   an unmanaged tree. Preserve needed ignored files separately when the snapshot excludes them.
+   an unmanaged tree or, by the [checked sweeper](#checked-sweeper) only, a T3 tree. Preserve
+   needed ignored files separately when the snapshot excludes them.
    Check the operation's result and inventory; a refused removal means retain and report.
    Delete a local branch only after successful retirement and reachability-based integration
    checks, using `git branch -d`; retain and report it if that refuses. A squash or rebase
@@ -71,18 +72,23 @@ feature-to-`develop` integration. Native managers retain their own recovery sema
 
 ## Checked sweeper
 
-One scheduled sweeper per machine may retire plain-Git and T3 trees that closeout left behind. It
-removes a tree only when all five checks hold, each rechecked just before that tree's removal:
+One scheduled sweeper, on the machine and repositories the owner names, may retire trees in the
+plain-Git and T3 namespaces that closeout left behind; T3's native cleanup keeps them (#362), so
+for T3 trees it is the Git-removal exception in Closeout step 4. It removes a tree only when all
+five checks hold, each rechecked just before that tree's removal:
 
-1. Its tip is reachable from the target it was integrated into.
-2. Tracked and untracked status is empty, and every ignored path is a known rebuildable output.
-3. No commit is on neither its upstream nor that target.
-4. No process has its working directory inside it, no resource lease names it, and no active or
-   unsettled T3 thread is bound to it or to a folder that contains it.
-5. Nothing outside dependency folders changed in the last 24 hours.
+1. Its tip is reachable from the remote integration target, fetched in that run.
+2. Tracked and untracked status is empty, no file is marked assume-unchanged or skip-worktree, and
+   every ignored path is a known rebuildable output.
+3. No commit in its history or its own HEAD reflog is missing from every fetched remote branch.
+4. No process has its working directory inside it, including any process holding or queued for a
+   resource lease, and no active or unsettled T3 thread is bound to it or to a folder that contains
+   it. An input it cannot read keeps every tree.
+5. Nothing outside `node_modules` changed in the last 24 hours.
 
-It leaves main checkouts and locked and OpenClaw-managed trees alone and keeps their branches. It
-removes with non-forced `git worktree remove`, prunes only registrations whose folder is gone, and
-reports each tree it kept with the check it failed. It stays report-only until the owner has read
-its reports and enables removal. Force removal, raw directory deletion and any other sweeper stay
-outside this procedure.
+It leaves main, base, locked, manager-protected and OpenClaw-managed trees alone and keeps their
+branches. It removes with non-forced `git worktree remove`, reports each tree it kept with the
+check it failed, and reports a registration whose folder is gone without pruning it. It stays
+report-only until this section has merged, the owner has read a week of its reports and the owner
+enables removal. Force removal, pruning, raw directory deletion and any other sweeper stay outside
+this procedure.
