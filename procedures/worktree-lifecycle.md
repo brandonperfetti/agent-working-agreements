@@ -82,7 +82,8 @@ five checks hold, each rechecked just before that tree's removal:
 2. Tracked and untracked status is empty, no file is marked assume-unchanged or skip-worktree, it
    has no worktree configuration, no submodule, other checkout or registered worktree lies inside
    it, and every ignored file is a known rebuildable output. Dependencies count as rebuildable: a
-   file inside `node_modules` passes unless it changed after that folder's last install.
+   file inside `node_modules` passes unless it changed more than a second after that folder's
+   last install.
 3. No commit in its history, its own HEAD reflog or its per-worktree refs is missing from both
    that target and its upstream branch on the same remote, fetched in that run.
 4. No process has a file or working directory open inside it, no resource lease is held or
