@@ -84,9 +84,10 @@ five checks hold, each rechecked just before that tree's removal:
    known rebuildable output.
 3. No commit in its history, its own HEAD reflog or its per-worktree refs is missing from both
    that target and its upstream branch on the same remote, fetched in that run.
-4. No process has a file or working directory open inside it, no resource lease is held or queued,
-   and no active or unsettled T3 thread is bound to it or to a folder that contains it.
-5. Nothing outside `node_modules` changed in the last 24 hours.
+4. No process has a file or working directory open inside it, no resource lease is held or
+   queued, and no active or unsettled T3 thread is bound to it, to a folder inside it or to one
+   containing it.
+5. Nothing in it changed in the last 24 hours.
 
 An input it cannot read keeps every tree not yet removed. It leaves main, base, locked,
 manager-protected and OpenClaw-managed trees alone and keeps their branches. It removes with
