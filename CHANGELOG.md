@@ -10,6 +10,13 @@ simply in order. A bare `(n)` after a source — "CodeRabbit on claude-skills #6
 of amendments in that batch**, not an ordinal; the two notations predate each other and neither is
 being retrofitted onto the other.
 
+- **2027-01-01 — One checked worktree sweeper (#362).** `worktree-lifecycle.md` now allows one
+  scheduled sweeper on a machine the owner names. It retires a plain-Git or T3 tree only when five
+  checks pass, skips main, locked and OpenClaw trees, never prunes, and stays report-only until
+  Brandon enables removal. Closeout missed 207 trees on the mini, T3's own cleanup kept them, and
+  nothing else could retire them; the disk filled on 2026-12-30. Brandon decided on 2027-01-01.
+  [Issue](https://github.com/brandonperfetti/agent-working-agreements/issues/362).
+
 - **2026-12-29 — The Codex merge tool entry matches the name Codex gives (#359).** Its matcher
   takes any `mcp__…__pull_request_merge`, collision suffix included, and a refusal names the tool.
   The first live canary after #360 reached T3, for a cause not established; the canary on this
